@@ -1,0 +1,55 @@
+% pETH-backed CDPs mint several pAssets on shared reserve rails.
+% Build with figures/build.sh, which writes images/pAssets.pdf.
+\documentclass[border=2pt]{standalone}
+\input{common}
+
+\begin{document}
+\begin{tikzpicture}[x=0.7cm,y=-0.7cm]
+\tikzset{biglabel/.style={font=\bfseries\fontsize{11}{13}\selectfont}}
+
+% ===== Token icons =====
+\node[inner sep=0] at (1.36,8.77) {\includegraphics[width=1.68cm]{icons/ETH.pdf}};
+\node[inner sep=0] at (7.37,4.07) {\includegraphics[width=1.68cm]{icons/pETH.pdf}};
+\node[inner sep=0] at (19.2,2.0) {\includegraphics[width=1.68cm]{icons/GOLDp.pdf}};
+\node[inner sep=0] at (19.2,6.3) {\includegraphics[width=1.68cm]{icons/USDp.pdf}};
+
+% ===== CDP groups: collateral/debt bar heights per CDP =====
+\cdpgroup{1.9}{0.05}{1.0/0.8, 0.72/0.25, 0.7/0.45, 0.9/0.62}   % generic pAssets
+\cdpgroup{12.07}{0.05}{1.0/0.8, 0.72/0.25, 0.7/0.45, 0.9/0.62} % GOLDp
+\cdpgroup{12.07}{4.32}{1.0/0.55, 0.7/0.5, 0.55/0.14, 0.85/0.72} % USDp
+
+% ===== Bonding curve =====
+\draw[draw=gray, line width=1.4pt, rounded corners=3pt] (5.0,6.58) rectangle (9.62,10.82);
+\bondingcurve{5.24}{10.53}{3.86}{3.75}
+\draw[axis, line width=1pt] (5.24,6.62) -- (5.24,10.78);
+\draw[axis, line width=1pt] (5.04,10.53) -- (9.58,10.53);
+\draw[dashed, line width=1.1pt] (curve B) -- (curve B0) (curve T) -- (curve T0);
+
+% ===== pAssets =====
+\node[circle, draw=softedge, line width=2.2pt, fill=collfill, minimum size=1.55cm,
+      inner sep=0, font=\bfseries] at (1.23,5.27) {pAssets};
+
+% ===== Flows =====
+% ETH is bonded on the curve, which issues pETH
+\draw[thickflow, bondflow] (2.62,8.72) -- (4.98,8.72);
+\node[biglabel, anchor=north] at (3.7,8.95) {bond};
+\draw[thickflow, issueflow] (7.37,6.56) -- (7.37,5.32);
+\node[biglabel, anchor=east] at (7.1,6.0) {Issue};
+
+% pETH is the collateral of every CDP group
+\draw[thickflow, issueflow] (7.37,2.85) -- (7.37,1.55) -- (5.98,1.55);
+\draw[thickflow, issueflow] (7.37,2.85) -- (7.37,1.55) -- (12.05,1.55);
+\node[biglabel, anchor=south] at (9.4,1.3) {collateral};
+\draw[thickflow, issueflow] (8.6,4.07) -- (10.3,4.07) -- (10.3,5.72) -- (12.05,5.72);
+\node[biglabel, anchor=south west] at (8.7,3.85) {collateral};
+
+% Each CDP group mints its pAsset
+\draw[thickflow, bondflow] (1.9,2.0) -- (1.23,2.0) -- (1.23,4.12);
+\node[biglabel, anchor=east] at (1.0,2.7) {mint};
+\draw[thickflow, bondflow] (16.13,2.0) -- (17.98,2.0);
+\node[biglabel, anchor=north] at (16.95,2.25) {mint};
+\draw[thickflow, bondflow] (16.13,6.3) -- (17.98,6.3);
+\node[biglabel, anchor=north] at (16.95,6.55) {mint};
+
+\end{tikzpicture}
+\end{document}

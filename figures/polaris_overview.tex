@@ -1,0 +1,119 @@
+% High-level overview of the Polaris protocol.
+% Build with figures/build.sh, which writes images/polaris_overview.pdf.
+\documentclass[border=2pt]{standalone}
+\input{common}
+
+\begin{document}
+\begin{tikzpicture}[x=0.8cm,y=-0.8cm]
+
+% ===== POLAR Token =====
+\draw[box] (2.18,0.05) rectangle (9.02,4.52);
+\node[title] at (5.6,0.45) {POLAR Token};
+\draw[box] (2.45,1.9) rectangle (5.28,4.06);
+\node[align=center] at (3.865,2.98) {pETH\\POLAR\\conversions};
+\draw[box] (5.93,1.9) rectangle (8.55,4.06);
+\node at (7.24,2.98) {sPOLAR};
+
+% ===== USDp =====
+\draw[box] (10.43,0.05) rectangle (16.8,6.39);
+\node[title] at (13.6,0.45) {USDp};
+\draw[softbox, fill=collfill] (11.55,1.53) rectangle (13.13,5.93);
+\node[rotate=-90] at (12.34,3.73) {Collateral pETH};
+\draw[softbox, fill=debtfill] (14.17,3.15) rectangle (15.76,5.93);
+\node[rotate=-90] at (14.965,4.54) {Debt USDp};
+
+% Secondary interest: paid on the debt, credited to the collateral
+\draw[flow, usdpflow] (14.96,3.15) -- (14.96,0.96) -- (12.34,0.96) -- (12.34,1.53);
+\node[flowlabel, text=usdpflow] at (14.96,2.05) {Secondary\\Interest};
+
+% ===== Legend =====
+\draw[box] (17.55,0.05) rectangle (21.66,1.52);
+\foreach \c/\t/\y in {pethflow/pETH flows/0.4, usdpflow/USDp flows/0.78, polarflow/POLAR flows/1.16} {
+  \draw[flow, \c] (17.85,\y) -- (21.36,\y);
+  \node[flowlabel, text=\c] at (19.45,\y) {\t};
+}
+
+% ===== Arbitrageur on the USDp side: mint and redeem =====
+\stickfigure{20.2}{2.57}
+\node[title] at (20.2,5.0) {Arbitrageur};
+\draw[flow, usdpflow] (17.18,2.12) -- (19.0,2.12);
+\node[flowlabel] at (18.09,2.5) {Mint};
+\draw[flow, pethflow] (19.0,2.88) -- (17.18,2.88);
+\draw[flow, usdpflow] (19.0,3.5) -- (17.18,3.5);
+\node[flowlabel] at (18.09,3.88) {Redeem};
+\draw[flow, pethflow] (17.18,4.26) -- (19.0,4.26);
+
+% ===== Arbitrageur on the pETH side =====
+\stickfigure{1.16}{3.84}
+\node[title] at (1.16,6.27) {Arbitrageur};
+
+% Receive POLAR from a conversion
+\draw[flow, polarflow] (2.45,2.62) -- (1.16,2.62) -- (1.16,3.5);
+\node[flowlabel, text=polarflow, anchor=south] at (1.1,2.5) {Receive\\POLAR};
+
+% Convert pETH into POLAR
+\draw[flow, pethflow] (1.95,5.65) -- (3.38,5.65) -- (3.38,4.06);
+\node[flowlabel, text=pethflow] at (3.3,5.65) {convert\\pETH};
+
+% Buy pETH on the curve
+\draw[flow, pethflow] (1.93,10.13) -- (1.05,10.13) -- (1.05,6.85);
+\node[flowlabel, text=pethflow] at (1.05,9.18) {Buy pETH};
+
+% ===== Bonding curve =====
+\bondingcurve{2.47}{12.2}{5.3}{4.88}
+\draw[axis] (2.47,6.9) -- (2.47,12.2);
+\draw[axis] (1.95,12.2) -- (7.98,12.2);
+\draw[curveline, line width=1.3pt] (curve O |- curve T) -- (curve T);
+\draw[dashed, line width=1.3pt] (curve O |- curve B) -- (curve B) -- (curve B0);
+\draw[dashed, line width=1.3pt] (curve T) -- (curve T0);
+\fill (curve O |- curve T) circle[radius=0.07];
+\fill (curve O |- curve B) circle[radius=0.07];
+\node[font=\footnotesize, anchor=north west, inner sep=2pt] at (curve B |- curve T) {pETH};
+\node[font=\small] at (5.9,10.0) {ETH};
+\node[font=\scriptsize, align=center] at (3.27,11.05) {released\\ETH};
+\node[font=\footnotesize, rotate=90] at (2.2,7.25) {price};
+\node[font=\footnotesize, anchor=north east] at (7.98,12.25) {supply};
+\draw[polarflow, line width=0.9pt, decorate, decoration={brace, amplitude=3.5pt}]
+  (curve O) ++(0,0.12) -- ([yshift=-0.096cm]curve B0);
+\node[font=\footnotesize, text=polarflow, anchor=north] at (3.27,12.42) {burned};
+
+% Burn pETH: conversions burn pETH at the floor edge of the curve
+\draw[flow, pethflow] (4.69,4.06) -- (4.69,6.61) -- (3.19,6.61) -- (3.19,9.15);
+\node[flowlabel, text=pethflow, anchor=west] at (4.85,5.25) {Burn pETH};
+
+% ===== Fee router =====
+\draw[box] (10.43,10.15) rectangle (13.8,12.02);
+\node[align=center] at (12.115,11.08) {Fee router\\Whitelist split};
+
+% pETH yield from the curve to the fee router, and on to USDp
+\draw[flow, pethflow] (8.18,11.08) -- (10.43,11.08);
+\node[flowlabel, text=pethflow, anchor=north] at (9.28,11.2) {pETH yield};
+\draw[flow, pethflow] (12.11,10.15) -- (12.11,7.87) -- (14.56,7.87) -- (14.56,5.93);
+\node[flowlabel, text=pethflow] at (12.11,9.08) {pETH\\yield};
+
+% sPOLAR governs the fee router
+\draw[flow, polarflow, dotted] (8.55,3.71) -- (9.32,3.71) -- (9.32,10.41) -- (10.43,10.41);
+\node[flowlabel, text=polarflow] at (9.32,8.97) {govern};
+
+% Interest on USDp debt: one part to sPOLAR, one part to the Earn Pool
+\draw[flow, usdpflow] (15.26,5.93) -- (15.26,7.14) -- (9.87,7.14) -- (9.87,2.97) -- (8.55,2.97);
+\node[flowlabel, text=usdpflow] at (11.8,7.14) {POLAR split};
+\draw[flow, usdpflow] (15.26,5.93) -- (15.26,9.76) -- (16.25,9.76);
+\node[flowlabel, text=usdpflow] at (15.2,8.75) {Primary\\Interest};
+
+% ===== USDp Earn Pool =====
+\draw[box] (16.25,8.27) rectangle (21.6,12.4);
+\node[title] at (18.92,8.75) {USDp Earn Pool};
+\draw[softbox, fill=debtfill] (16.95,10.15) rectangle (18.5,11.93);
+\node[rotate=-90] at (17.725,11.04) {USDp};
+\draw[softbox, fill=collfill] (19.32,11.65) rectangle (20.92,11.93);
+\draw[pethflow, line width=1pt, dash pattern=on 2pt off 3pt] (19.32,10.03) rectangle (20.92,11.93);
+\node[rotate=-90] at (20.12,10.82) {pETH};
+
+% Liquidations: USDp from the pool repays debt, pETH collateral goes to the pool
+\draw[flow, pethflow] (16.8,5.92) -- (19.26,5.92) -- (19.26,8.27);
+\draw[flow, usdpflow] (19.44,8.27) -- (19.44,5.74) -- (16.8,5.74);
+\node[flowlabel] at (19.35,6.9) {Liquidations};
+
+\end{tikzpicture}
+\end{document}

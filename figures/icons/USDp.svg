@@ -1,0 +1,41 @@
+<svg width="96" height="96" viewBox="0 0 96 96" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M48 94.368C73.6084 94.368 94.368 73.6084 94.368 48C94.368 22.3917 73.6084 1.63202 48 1.63202C22.3917 1.63202 1.63202 22.3917 1.63202 48C1.63202 73.6084 22.3917 94.368 48 94.368Z" fill="#141618"/>
+<path d="M48 94.368C73.6084 94.368 94.368 73.6084 94.368 48C94.368 22.3917 73.6084 1.63202 48 1.63202C22.3917 1.63202 1.63202 22.3917 1.63202 48C1.63202 73.6084 22.3917 94.368 48 94.368Z" fill="url(#paint0_radial_384_753)"/>
+<path d="M94.368 48C94.368 73.6084 73.6084 94.368 48 94.368C22.3917 94.368 1.63202 73.6084 1.63202 48C1.63202 22.3917 22.3917 1.63202 48 1.63202C73.6084 1.63202 94.368 22.3917 94.368 48Z" stroke-width="3.26" stroke="url(#paint1_linear_384_753)"/>
+<path d="M95.4 48C95.4 74.1783 74.1783 95.4 48 95.4C21.8217 95.4 0.599976 74.1783 0.599976 48C0.599976 21.8217 21.8217 0.599976 48 0.599976C74.1783 0.599976 95.4 21.8217 95.4 48Z" stroke="url(#paint2_linear_384_753)"/>
+<path d="M70.85 58.18L70.66 57.98H58.94L58.85 58.08H58.27L58.18 58.18L57.41 58.27L55.97 58.75L54.62 59.42L53.09 60.48L51.65 61.92L50.4 63.74L49.63 65.47L49.34 66.82L49.25 66.91L49.15 68.16L49.06 68.26V77.09L49.25 77.28H49.73L70.56 58.85L70.85 58.46V58.18Z" fill="white"/>
+<path d="M24.77 58.08L24.67 58.46L24.86 58.75L45.79 77.28H46.27L46.46 77.09V68.06L46.37 67.97L46.27 66.82L45.79 65.18L45.02 63.55L43.97 62.02L42.43 60.48L41.09 59.52L39.55 58.75L38.11 58.27L37.34 58.18L37.25 58.08H36.67L36.58 57.98H24.86L24.77 58.08Z" fill="white"/>
+<path d="M49.06 41.18V52.51L49.15 52.61V53.18L49.34 53.86L49.92 54.72L50.88 55.2L51.94 55.3L52.03 55.39H70.08L70.46 55.2L70.37 54.72L69.89 54.34L49.92 41.09L49.54 40.9H49.25L49.06 41.18Z" fill="white"/>
+<path d="M25.06 40.7V40.99L25.54 41.47L45.5 54.72L46.08 55.01L46.37 54.91L46.46 54.72V43.3L46.37 43.2L46.27 42.24L45.89 41.47L45.5 41.09L45.02 40.8L44.35 40.61H43.87L43.78 40.51H25.34L25.06 40.7Z" fill="white"/>
+<path d="M49.15 18.43L49.06 18.62V27.65L49.15 27.74L49.25 28.99L49.82 30.91L50.59 32.45L51.74 34.08L52.9 35.23L54.34 36.29L55.58 36.96L57.5 37.63H57.89L58.46 37.82H59.04L59.14 37.92H70.66L70.85 37.73V37.34L70.18 36.67L60 27.65L49.92 18.53L49.63 18.34L49.15 18.43Z" fill="white"/>
+<path d="M46.46 18.53L46.27 18.34H45.89L35.42 27.74L24.67 37.34L24.77 37.82L24.86 37.92H36.38L36.48 37.82H37.06L37.15 37.73H37.63L38.4 37.44H38.69L39.74 36.96H39.94L41.18 36.29L42.62 35.23L43.87 33.98L44.83 32.64L45.5 31.39L46.18 29.47V29.09L46.37 28.51V27.84L46.46 27.74V18.53Z" fill="white"/>
+<defs>
+<radialGradient id="paint0_radial_384_753" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(48 48) scale(46.368)">
+<stop stop-color="#D9DADC" stop-opacity="0"/>
+<stop offset="0.42" stop-color="#D9DADC" stop-opacity="0"/>
+<stop offset="0.461" stop-color="#D9DADC" stop-opacity="0.01"/>
+<stop offset="0.503" stop-color="#D9DADC" stop-opacity="0.01"/>
+<stop offset="0.544" stop-color="#D9DADC" stop-opacity="0.01"/>
+<stop offset="0.586" stop-color="#D9DADC" stop-opacity="0.011"/>
+<stop offset="0.627" stop-color="#D9DADC" stop-opacity="0.018"/>
+<stop offset="0.669" stop-color="#D9DADC" stop-opacity="0.026"/>
+<stop offset="0.71" stop-color="#D9DADC" stop-opacity="0.037"/>
+<stop offset="0.751" stop-color="#D9DADC" stop-opacity="0.05"/>
+<stop offset="0.793" stop-color="#D9DADC" stop-opacity="0.064"/>
+<stop offset="0.834" stop-color="#D9DADC" stop-opacity="0.081"/>
+<stop offset="0.876" stop-color="#D9DADC" stop-opacity="0.1"/>
+<stop offset="0.917" stop-color="#D9DADC" stop-opacity="0.121"/>
+<stop offset="0.959" stop-color="#D9DADC" stop-opacity="0.144"/>
+<stop offset="1" stop-color="#D9DADC" stop-opacity="0.17"/>
+</radialGradient>
+<linearGradient id="paint1_linear_384_753" x1="1.63202" y1="1.63202" x2="94.368" y2="94.368" gradientUnits="userSpaceOnUse">
+<stop stop-color="#E4E5E6"/>
+<stop offset="0.5" stop-color="#D9DADC"/>
+<stop offset="1" stop-color="#98999A"/>
+</linearGradient>
+<linearGradient id="paint2_linear_384_753" x1="0.599976" y1="0.599976" x2="95.4" y2="95.4" gradientUnits="userSpaceOnUse">
+<stop stop-color="white" stop-opacity="0.4"/>
+<stop offset="0.45" stop-color="white" stop-opacity="0"/>
+</linearGradient>
+</defs>
+</svg>

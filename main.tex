@@ -1,0 +1,2189 @@
+\documentclass{article}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\graphicspath{{images/}}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Polaris Whitepaper}}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+\begin{document}
+
+\title{Polaris Whitepaper}
+\date{Version 1.0 (December 2026)}
+\maketitle
+
+\begin{abstract}
+Polaris is an ETH-native protocol that converts onchain activity into
+scalable, counterparty-free yield. It turns ETH into collateral that earns from the markets it backs.
+At its core, a bonding curve mints pETH
+against ETH, and swap fees burn pETH, lifting a monotonically rising
+floor price and converting protocol activity into ETH-denominated yield. 
+The result is a yield-bearing ETH asset with a fully backed, ever-appreciating floor 
+and instant redemption through the bonding curve, 
+offering long-term ETH holders an alternative to conventional liquid staking without withdrawal queues.
+pETH can also be split into fpETH and vpETH, separating its floor value from its market premium 
+and enabling these components to be used independently across different strategies. 
+Additionally, Floor Loans let users borrow ETH from the curve reserve against the full floor value of their fpETH without liquidation risk.
+
+On top of pETH, a CDP framework mints USDp and GOLDp at launch. The architecture  
+supports the permissionless expansion of pAssets across currencies, 
+commodities, indices, and other assets with reliable oracles. 
+Bonding-curve fees can be routed to pAsset borrowers as rewards. These rewards can bring effective
+borrowing rates below zero, introducing a novel mechanism for making hard-asset pegs such as GOLDp and CHFp structurally viable.  
+The same fee-routing rails are open to whitelisted external integrations, making
+pETH and pAssets composable yield infrastructure for the broader DeFi
+ecosystem. A separate stewardship token can also be minted 
+through one-way pETH conversions. Its holders govern a narrow, bounded set of parameters 
+while all other protocol logic is immutable. This whitepaper provides a formal description 
+of the Polaris protocol and its underlying design.
+\end{abstract}
+
+\vfill
+
+\noindent\textbf{NOTE:} Polaris is approaching launch. Some details in this document may still
+change before then.
+
+\medskip
+\noindent{\footnotesize Published by Polaris Protocol Foundation. Licensed under \mbox{CC BY-SA 4.0}.}
+
+\clearpage
+\setcounter{tocdepth}{2}
+\tableofcontents
+\clearpage
+
+\section{Introduction}
+
+Polaris is an ETH-native protocol that converts onchain activity into
+scalable, counterparty-free yield. It turns ETH into collateral that earns from the markets it backs.
+At its core, a bonding curve mints pETH against ETH 
+and provides protocol-native liquidity.
+Cumulative swap-fee burns coming from protocol activity lift a monotonically rising floor price, turning
+protocol activity into ETH-denominated yield that can fund rewards for pAsset minters. pETH can also be split into fpETH and vpETH, where the first represents the steadily rising 
+floor component of the bonding curve, and the second represents the market premium above the floor. 
+This decomposition allows pETH to combine a fully backed, 
+yield-bearing floor with a separate, volatile market premium, giving the protocol both an ever-appreciating, 
+instantly liquid floor component and a distinct asset for trading and hedging strategies.
+fpETH can then also serve as collateral for Floor Loans, which allow users to borrow ETH from the bonding curve reserve against the full floor value of their fpETH, without liquidation.
+
+Today staking is ETH's only native return, and ETH captures little of the value created by the activity
+built on it. Polaris adds a second return: fees from the markets that ETH collateralizes.
+
+On top of pETH, Polaris provides a shared collateral framework for pAssets. USDp and GOLDp are the first ones,
+with the architecture designed to support additional currencies, commodities, indices, 
+and other assets with reliable oracles.
+The protocol's fee-routing rails are also open to whitelisted external integrations,
+enabling pETH and pAssets to serve as composable yield infrastructure across DeFi.
+
+Polaris applies this framework to stablecoins, a core pillar of onchain finance. Yet most existing designs
+rely on centralized collateral, leak value to external liquidity venues,
+or depend on fragile incentive models. Fully collateralized fiat-backed
+stablecoins (e.g.\ USDC, USDT) trade censorship resistance and
+transparency for stability. Decentralized stablecoins built on
+collateralized debt positions (CDPs) tend to be capital-inefficient and
+difficult to scale, while exporting fees and liquidity to external
+DEXs and money markets. Algorithmic and partially collateralized designs
+have repeatedly failed. Hard-asset pegs such as gold and low-yield foreign currencies have
+faced even greater challenges, since market forces demand a negative interest
+rate for them, which traditional CDP designs cannot sustainably support.
+
+Polaris addresses these limitations with an architecture built around a single native asset, pETH,
+with no external collateral assets underpinning the system.
+pETH's floor price advances monotonically with cumulative protocol activity, and the same
+economic activity that lifts the floor can route rewards to pAsset borrowers. This architecture enables Polaris to sustain hard-asset pegs even when 
+their underlying assets carry a negative interest rate, without relying on external subsidies.\\
+
+\begin{figure}[htb]
+    \centering
+    \includegraphics[width=0.85\linewidth]{pAssets.pdf}
+    \caption{pETH-backed CDPs can mint multiple pAssets such as USDp and GOLDp on shared reserve rails.}
+    \label{fig:passets}
+\end{figure}
+
+Through bonding-curve swap fees, Polaris can turn pETH’s volatility into a positive-sum yield by capturing trading volume from external participants. Since token volatility is a persistent feature of crypto markets, swap fee revenue can serve as a sustainable yield source, complementing the interest payments and other transactional fees generated within the system.\\
+
+To further enhance safety and support growth, Polaris introduces a separate stewardship token (POLAR), designed to be synergistic with pETH. Users can convert pETH into POLAR via a continuous auction, creating ongoing demand while progressively raising a price floor for pETH through systematic pETH burning. Each burn also releases ETH from the reserve, which buys pETH that is paid out as rewards.\\
+
+Polaris is a multi-asset system. Beyond the dollar peg (USDp), the same
+CDP framework mints GOLDp against pETH at launch and is designed to
+support further pAssets such as CHFp and EURp.
+The protocol's core tokens are:\\
+
+\begin{itemize}
+  \item \textbf{pETH} is the protocol's native ETH-correlated reserve
+  asset, minted along the bonding curve when ETH is deposited. Cumulative
+  protocol activity lifts pETH's floor price monotonically, giving
+  long-term ETH holders a yield-bearing alternative to conventional liquid
+  staking, with bounded downside via the floor and instant redemption
+  via the curve. pETH can additionally be used as CDP collateral to mint
+  pAssets, obtain leverage, or amplify the holder's yield basis.
+  \item \textbf{USDp} is a decentralized, overcollateralized stablecoin that can be borrowed
+  from CDPs or minted directly via the PSM. It earns protocol-native yield from internalized
+  sources that scale with system usage. USDp is redeemable for \textbf{\$1 worth of pETH} and
+  can be minted at the same face value, creating a strong dollar peg.
+  \item \textbf{GOLDp} is a gold-pegged pAsset minted against pETH via the same CDP framework
+  as USDp, with an XAU/USD oracle. Users can obtain gold price exposure without a bullion custodian
+  and deposit GOLDp in its Earn Pool to earn a share of borrower interest.
+  \item \textbf{pAssets} are additional decentralized stablecoins pegged to non-USD underlyings,
+  implemented using the same core framework. Each pAsset has its own CDP manager,
+  Earn Pool, and price feed; all share the pETH bonding-curve reserve as an anchor.
+  \item \textbf{fpETH} and \textbf{vpETH} are the floor-tracking and premium-tracking
+  components produced by the bonding-curve splitter. fpETH behaves as a low-volatility,
+  ETH-correlated asset that tracks pETH's floor price; vpETH absorbs the value above the floor,
+  carrying the upside. Together they reconstitute pETH and let holders separate the
+  two exposures (see Section~\ref{sec:split}).
+  \item \textbf{POLAR} is the stewardship and value-accrual token. It is minted through
+  one-way pETH~$\rightarrow$~POLAR conversions and enables stewardship via an sPOLAR staking
+  mechanism.
+\end{itemize}
+
+To maintain solvency and safety under adverse market conditions, Polaris
+incorporates an Earn Pool that pre-funds liquidations and pays dynamic interest
+rates that react to system-wide utilization and reserve health. Under stress, a
+two-tier regime takes over: Defensive Mode disallows borrower operations that would worsen the backing ratio, 
+and Recovery Mode applies a pro-rata haircut to USDp redemptions once
+reserves drop below full backing. The mechanism is applied separately to each pAsset and 
+is simple, with no advantage to early redemption. Polaris has no emergency
+shutdown: every reachable state, including below-full-backing, has definite rules for continued
+operation, and both tiers lift automatically once backing rebuilds. Defensive Mode and Recovery Mode
+are last-resort mitigations and are expected to activate only rarely.\\
+
+Polaris is designed to be structurally robust to three failure modes that have undone prior
+decentralized stable-asset systems:
+\begin{enumerate}
+    \item \textbf{Peg drift}: USDp and other pAssets must hold their target value under both
+    supply and demand shocks. Polaris defends the peg in both directions through a bonding curve
+    that prices pETH continuously, CDPs that issue and redeem pAssets at face value, and an
+    Earn Pool that pre-funds liquidations (see Sections~\ref{sec:beta} and~\ref{sec:interest_rates}).
+    \item \textbf{Governance capture}: governance authority over protocol mechanics is the most
+    common source of extraction in DeFi. Polaris's protocol core is immutable; what remains is
+    bounded \emph{stewardship}: sPOLAR-holder authority over a narrow, explicitly defined set of
+    decisions. Stewards cannot alter the bonding curve's price formula, drain reserves, or override liquidations
+    (see Section~\ref{sec:stewardship}). Their main indirect power is the choice of oracle feeds.
+    \item \textbf{Reserve depletion}: a bonding curve only works if reserves grow over time.
+    Polaris pairs the curve with a fee-through-burn invariant: pETH-denominated fees are burned
+    (raising the floor), the corresponding ETH is released, and that ETH rebuys pETH at spot
+    for distribution. The reserve backing each pETH increases on every fee, before any external distribution.
+\end{enumerate}
+
+\subsection{Key use cases and benefits}
+
+\begin{itemize}
+
+  \item \textbf{ETH-native yield asset:}
+  pETH gives long-term ETH holders an ETH-correlated reserve asset whose
+  floor advances with protocol activity. This can be seen as a yield-bearing alternative
+  to conventional liquid staking, with bounded downside via the floor and
+  instant redemption via the bonding curve.
+
+  \item \textbf{Yield-bearing dollar stablecoin:}
+  USDp is decentralized, overcollateralized, redeemable at face value
+  for pETH, and earns protocol-native yield from internalized sources
+  that scale with system activity.
+
+  \item \textbf{Hard-asset pegs (gold, low-yield FX):}
+  Because bonding-curve fees can be routed to pAsset borrowers as rewards,
+  Polaris can sustain pegs whose underlying market forces demand a negative
+  interest rate. This is a structural property that makes GOLDp feasible today and
+  opens further hard-asset pegs such as CHFp without external subsidy.
+
+  \item \textbf{Open architecture for further pAssets and DeFi products:}
+  the CDP framework and shared reserve substrate let new pAssets (EURp,
+  CHFp, others) and non-issuance products (the fpETH/vpETH splitter,
+  floor loans, future DeFi primitives) plug into the same rails.
+
+  \item \textbf{Rewards for DeFi integrations:}
+  approved integrations holding pETH or USDp can receive a share of
+  protocol rewards.
+
+  \item \textbf{Borrowing and leverage:}
+  users may borrow USDp or other pAssets against pETH for
+  liquidity or leveraged exposure; non-liquidatable Floor Loans against fpETH are
+  available (see Section~\ref{sec:eth_loans}).
+
+  \item \textbf{Internalized liquidity and fee capture:}
+  core liquidity, issuance, and fee flows stay in-protocol; external
+  interactions (oracles, redemption arbitrage, integrations) are limited
+  and well-defined.
+
+  \item \textbf{Bounded stewardship and value accrual:}
+  sPOLAR governs a limited set of parameters within fixed ranges and accrues
+  protocol revenue, without authority over the protocol core, which is
+  immutable.
+
+\end{itemize}
+
+\section{System Architecture}
+\label{sec:system_architecture}
+
+Polaris is implemented as a modular onchain system. A single pETH bonding-curve reserve anchors
+the protocol; on top of it, each pAsset has its own instance of the CDP framework (USDp, GOLDp,
+and future assets), including its own debt market and Earn Pool. All pAssets share the underlying
+reserve. A bonding-curve splitter optionally separates pETH into floor- and premium-tracking
+components (fpETH and vpETH). pETH fees and rewards pass through one shared FeeRouter, and each
+pAsset's primary interest passes through its own primary interest router. Stewardship has a fixed,
+limited list of powers.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{polaris_overview.pdf}
+    \caption{High-level overview of the Polaris protocol and its core components.}
+    \label{fig:architecture}
+\end{figure}
+
+This section provides an overview of the major system components and describes how they interact
+at a conceptual level. Detailed mechanics and mathematical formulations follow later.
+
+\subsection{USDp Example Walkthrough}
+
+A borrower can buy pETH with WETH on the bonding curve, then lock it in a
+collateralized debt position (CDP) to borrow USDp. To close the position, the
+borrower repays the debt in USDp and recovers the remaining pETH.
+
+Once the market has outstanding debt, users can also deposit pETH to mint USDp
+or redeem USDp for pETH through the Peg Stability Module (PSM). These operations
+change the collateral and debt of existing CDPs: direct mints add pETH collateral and 
+USDp debt to existing CDPs. Redemptions reduce both. Direct mints push the Peg
+Stability Rate down, and redemptions push it up.
+
+If the value of a position's collateral falls too far relative to its debt,
+the position can be liquidated. The Earn Pool uses deposited USDp to repay as
+much of the debt as it can, and depositors receive the corresponding pETH
+collateral.
+
+\subsection{Core Components}
+
+Polaris is built in three layers: a shared pETH layer, one system per pAsset on top of it, and
+POLAR. A brief overview is given below, with formal definitions appearing in later sections.
+
+\begin{itemize}
+
+  \item \textbf{Shared pETH layer:}
+  \begin{itemize}
+    \item \textbf{Bonding curve:} sets the pETH/ETH price, mints and burns pETH, and holds the
+    ETH reserve that all pAssets share. Its swap fees and the ETH released by burns go to the FeeRouter.
+    \item \textbf{Split:} divides pETH into a floor-tracking component (\textbf{fpETH}) and a
+    premium-tracking component (\textbf{vpETH}). fpETH's intrinsic value is pETH's floor price,
+    which makes it a low-volatility, ETH-correlated asset; vpETH absorbs the value above the floor,
+    carrying the upside. Holders may split, recombine, or use either leg on its own.
+    \item \textbf{Floor Loans:} lend ETH from the bonding-curve reserve against fpETH at its full
+    floor value, with no liquidations.
+    \item \textbf{FeeRouter:} burns the pETH it receives, raising the floor. It then buys pETH with the
+    released ETH, and pays it out to recipients approved by stewardship.
+  \end{itemize}
+
+  \item \textbf{pAsset systems:} one for each pAsset (USDp, GOLDp and future pAssets), all using
+  the same pETH reserve as collateral. Each system has:
+  \begin{itemize}
+    \item \textbf{CDPs:} users lock pETH as collateral and mint the pAsset.
+    \item \textbf{Direct minting and redemption (PSM):} anyone can mint the pAsset against pETH, or
+    redeem it for pETH, at the oracle price less a fee. The system's CDPs absorb the resulting
+    collateral and debt.
+    \item \textbf{Earn Pool:} pAsset deposits that absorb liquidated debt, so liquidations
+    happen instantly and without external auctions. Depositors receive the liquidated pETH and a
+    share of primary interest.
+    \item \textbf{Interest:} borrowers pay a primary rate, which the pAsset's router splits among the
+    Earn Pool, sPOLAR and other recipients, and a secondary rate, which is recycled among the CDPs.
+    \item \textbf{Price feed:} combines the bonding-curve price with external prices to value pETH in
+    the pAsset's unit.
+  \end{itemize}
+
+  \item \textbf{POLAR:}
+  \begin{itemize}
+    \item \textbf{Conversion auction:} issues POLAR for pETH, one way. The pETH goes to the FeeRouter
+    and is burned. The conversion price is dynamic and rate-limited.
+    \item \textbf{sPOLAR and stewardship:} POLAR staked as sPOLAR earns a share of primary interest
+    and votes on fee recipients, parameters within fixed ranges, and oracle feeds. The core contracts
+    cannot be upgraded; stewardship cannot change the curve's price formula, drain reserves, or cancel
+    a liquidation.
+  \end{itemize}
+
+\end{itemize}
+
+\subsection{Bonding Curve}
+Users can deposit ETH into a bonding curve to receive pETH, using the pricing formula:
+\begin{equation}
+    P_{\text{pETH/ETH}} = \alpha Q_T^\beta
+\end{equation}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{01_base_curve.png}
+  \caption{Base pETH bonding curve. The marginal pETH/ETH price increases with total curve supply $Q_T$.}
+  \label{fig:base_curve}
+\end{figure}
+
+Here $P_{\mathrm{pETH/ETH}}$ denotes the marginal price of pETH in units of ETH.\footnote{Throughout
+this document, $P_{\mathrm{X/Y}}$ denotes the price of asset $X$ expressed in units of asset $Y$.}
+Here $Q_T$ is the position on the curve, while $\alpha$ is a scaling constant and $\beta$ controls
+the curvature of the price function.\\
+
+While $\alpha$ is merely a scaling factor used for convenience, the choice of $\beta$ has substantial implications for safety, scalability, liquidity and the overall attractiveness of the system (see Section~\ref{sec:beta}). \\
+
+pETH can be freely swapped back to ETH using the same formula. Each swap pays a fee that rises
+after large trades and falls back when activity slows, described below.\\
+
+\paragraph{A note on ETH and WETH.}
+The reserve is held as WETH; the curve never handles native ETH. Throughout this document we write
+``ETH'' for the economic quantity, such as reserve balances, released amounts, prices and
+yields, because the wrapper is economically transparent. Where the distinction matters
+for implementation, the reserve asset is WETH.\\
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{04_buy_peth.png}
+    \caption{Buy pETH with ETH (right-edge expansion): $P_1\to P_2$ and $\Delta Q_T$ added.}
+    \label{fig:buy_peth}
+  \end{subfigure}\hfill
+  \begin{subfigure}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{05_sell_peth.png}
+    \caption{Sell pETH for ETH (right-edge contraction): $P_1\to P_2$ and $\Delta Q_T$ removed.}
+    \label{fig:sell_peth}
+  \end{subfigure}
+  \caption{Bonding-curve swaps: buying or selling pETH moves the curve's right edge, changing the marginal price and total supply.}
+  \label{fig:buy_sell_peth}
+\end{figure}
+
+\subsubsection{Burn Mechanism}
+\label{sec:perm_burn}
+
+A burn retires pETH into the floor. The floor price is a hard lower bound on what pETH can be sold
+for on the curve, and each burn raises it permanently. Burns happen only inside the FeeRouter's burn and rebuy
+cycle, which processes the pETH the FeeRouter has received: swap fees,
+pETH from POLAR conversions, and other protocol inflows. Total burns are capped per block at a small
+share of the floor supply, and any excess waits for later blocks.
+
+\subsubsection{ETH released by a burn}
+
+Let \(Q_T\) be the position on the curve, and \(Q_B\) the floor supply: the part of the curve
+below the floor, which grows with every burn.
+The bonding curve is given by
+\[
+P_{\text{pETH/ETH}} = \alpha\, Q_T^{\beta}.
+\]
+The reserve accounted to the curve between \(Q_B\) and \(Q_T\) is
+\[
+R = \frac{\alpha}{\beta+1}\bigl(Q_T^{\beta+1} - Q_B^{\beta+1}\bigr).
+\]
+
+When the FeeRouter burns \(\Delta B\) tokens, the ETH released is the integral over that slice:
+\begin{equation}
+\label{eq:burn_release}
+\Delta R = \frac{\alpha}{\beta+1}\Bigl[(Q_B+\Delta B)^{\beta+1} - Q_B^{\beta+1}\Bigr].
+\end{equation}
+This ETH amount \(\Delta R\) goes to the FeeRouter, which uses it to buy pETH on the curve.
+
+\subsubsection{Resulting floor price}
+
+The new floor price after the burn becomes:
+\begin{equation}
+\label{eq:burn_floor}
+P_{\text{floor,new}} = \alpha\, (Q_B + \Delta B)^{\beta}.
+\end{equation}
+Hence, each burn permanently raises the system-wide floor price, and nothing can lower it. The
+spot price does not move, because a burn leaves \(Q_T\) unchanged. A sale on the curve cannot go
+below \(Q_B\), so it never pays less than the floor price before fees. A rising floor makes pETH
+a more attractive asset and increases overall system security.
+
+\subsubsection{Swap fee}
+Each swap pays a fee in pETH, which goes to the FeeRouter. Buys and sells keep separate fee states, so buying does not affect the sell fee or the reverse. A trade of $n$ pETH first decays the side's fee spike $s$, then adds to it in proportion to the trade's size relative to the circulating supply $Q_A = Q_T - Q_B$:
+\[
+s \;\leftarrow\; s\,\delta_{\mathrm{BC}}^{\,\Delta t} \;+\; \kappa_{\mathrm{BC}}\,\frac{n}{Q_A},
+\qquad
+f_{\mathrm{BC}} \;=\; \min\!\bigl(f_{\mathrm{BC,base}} + s,\; f_{\mathrm{BC,max}}\bigr),
+\]
+where $\Delta t$ is the time in minutes since the last update. The fee therefore rises after large trades, which raises the cost of repeated trades and short-term manipulation, and falls back towards its base when activity slows. For example, with a base fee of $0.05\%$, a maximum of $1\%$, $\kappa_{\mathrm{BC}} = 0.1$ and a per-minute decay factor of $\delta_{\mathrm{BC}} = 0.9986$, a spike halves in about 8 hours. The FeeRouter's own purchases pay no buy fee.
+
+\subsection{Collateralized Debt Positions (CDPs)}
+
+Polaris instantiates the CDP framework once per pAsset. Each instance is an independent system
+(its own CDP manager, Earn Pool, interest controller, primary interest router, PSM, price
+feed, and liquidation accounting) but all instances share the same pETH bonding-curve reserve as their
+collateral anchor. USDp and GOLDp are the first instances; further pAssets such as EURp or CHFp
+follow the same pattern. The remainder of this section describes a single CDP system; replace
+``USDp'' with the relevant pAsset for any other instance.
+
+\subsubsection{Collateral and borrowing}
+Users can deposit \(\mathrm{pETH}\) into CDPs to either (i) borrow \(\mathrm{USDp}\) (or another
+pAsset) against their collateral, or (ii) maintain a collateral-only position. A CDP is defined by
+a collateral amount \(C\) (in \(\mathrm{pETH}\)) and a debt amount \(D\) (in the pAsset).
+
+The two kinds of position earn differently (see Section~\ref{sec:interest_rates}).
+
+\subsubsection{Direct minting and redemption of USDp}
+\label{sec:direct_mint_redeem}
+
+Polaris supports system-wide minting and redemption operations that expand or contract the
+total \(\mathrm{USDp}\) supply while distributing the resulting collateral and debt changes across
+all open CDPs in a deterministic, onchain manner. These operations are designed to keep the peg
+liquidity \emph{inside} the protocol: when \(\mathrm{USDp}\) trades above peg, supply can expand
+without waiting for new borrowers; when \(\mathrm{USDp}\) trades below peg, supply can contract
+through direct redemptions. They go through the Peg Stability Module (PSM): a minter deposits pETH
+and receives USDp, and a redeemer burns USDp and receives pETH, both at the oracle value of pETH
+less a fee. Minting and redemptions have the following benefits and effects:\\
+
+\begin{itemize}
+    \item \textbf{Protects against upward depegs:} system minting increases \(\mathrm{USDp}\) supply when demand is high. This enables the system to scale based on stablecoin demand.
+    \item \textbf{Protects against downward depegs:} USDp can be redeemed for collateral, enabling the system to contract when the stablecoin is in lower demand.
+    \item \textbf{Deterministic system-wide distribution:} minting and redemption do not target a single CDP; instead,
+    changes are distributed across \emph{all} open CDPs according to a fixed onchain rule.
+    \item \textbf{Collateral-weighted exposure:} each CDP's share of system mint/redeem flows is
+    proportional to its collateral, so larger CDPs absorb a larger fraction of global expansions (mints) and contractions (redemptions). This includes collateral-only positions. A well-collateralized CDP can reach negative debt through redemptions.
+    \item \textbf{Rate-limited by dynamic fees:} minting and redemption are throttled via spike-and-decay fees that
+    increase with recent volume and decay over time, limiting sudden supply shocks. This fee is a tradeoff between peg strength and minting/redemption volumes. Fee parameters are governable (see Section~\ref{sec:stewardship}).
+    \item \textbf{Fee revenue stays in-protocol:} minting and redemption fees stay in the CDP system and benefit the CDP positions, which offsets the burden of absorbing these flows.
+    \item \textbf{Encourages peg arbitrage:} because these operations are available, arbitrageurs can restore the peg on secondary markets ahead of them. This can lead to a stronger peg without the direct minting and redemption path being used.
+\end{itemize}
+
+\paragraph{Minting and redemption fee:}
+Minting and redemption are subject to dynamic fees, which are calculated separately but according to the same formula. Minting does not affect the redemption fee, and vice versa.\\
+
+The respective fee rate \( f(t) \) is the sum of a fee floor
+\( f_{\min} \)
+and an exponentially decaying base rate \( b(t) \):
+
+\[
+b(t_i) = b(t_{i-1}) \delta^{\Delta t}
+\]
+where \( \delta \) is a constant decay factor resulting in a half-life, for example, of 2 hours, and \( \Delta t \) is the time in minutes since the last update.
+
+When a mint or redemption occurs at time \( t_j \), the respective base rate spikes depending on the minted or redeemed amount \( m \) relative to the current USDp debt \( n \) according to:
+\[
+b(t_j) = b(t_{j-1}) + \kappa \frac{m}{n}
+\]
+where \( \kappa \) is a spike parameter, for example $1$.
+
+The resulting fee is then
+\[
+f(t_j) = \min\bigl(f_{\min} + b(t_j),\; 100\%\bigr)
+\]
+and is already applied to the minting or redemption causing the spike. An operation that would push the base rate above a fixed maximum is not allowed.\\
+
+Neither fee is paid out to anyone. A minter's collateral is added in full while less debt is created, and a redeemer's debt is canceled in full while less collateral leaves. Each fee therefore stays in the CDP system as extra collateral relative to debt, which benefits the CDPs.
+
+Direct mints push the Peg Stability Rate down, and redemptions push it up (see Section~\ref{sec:interest_rates}).
+
+\subsubsection{Liquidation}
+Polaris enforces a fixed minimum collateralization requirement to keep CDPs safely
+overcollateralized. For a CDP \(i\) with collateral \(C_i\) (in \(\mathrm{pETH}\)) and debt \(D_i\)
+(in \(\mathrm{USDp}\)), define its collateralization ratio as
+\[
+\mathrm{CR}_i \;\equiv\; \frac{C_i \, P_{\text{pETH/USD}}}{D_i},
+\]
+where \(P_{\text{pETH/USD}}\) is the protocol valuation of \(\mathrm{pETH}\) in USD (see Section~\ref{sec:oracle}).
+A CDP is considered undercollateralized and eligible for liquidation whenever
+\[
+\mathrm{CR}_i \;<\; \rho_L,
+\]
+where \(\rho_L > 1\) is a protocol constant (the fixed liquidation ratio). We use $\rho_L = 115\%$ (the minimum collateralization ratio, MCR). Opening a CDP, adding debt or withdrawing collateral must leave it at a higher ratio, for example $120\%$. Other adjustments must leave it at or above $\rho_L$.
+
+When a CDP is liquidated, the protocol closes it completely. Anyone can call a liquidation, and the
+caller receives a small compensation in pETH.
+
+Liquidations proceed in two stages:
+\begin{enumerate}
+    \item \textbf{Earn Pool liquidation:} If the Earn Pool contains \(\mathrm{USDp}\), it
+    is used to offset the liquidated CDP's debt. The corresponding \(\mathrm{pETH}\) collateral is
+    transferred to Earn Pool depositors pro-rata, up to the debt value plus a penalty.
+    \item \textbf{Redistribution:} If the Earn Pool liquidity is insufficient (or empty), any remaining
+    liquidated debt and collateral are redistributed across all remaining open CDPs in proportion to
+    their collateral, up to the debt value plus a penalty equal to the MCR minus $100\%$.
+    A liquidation that redistributes debt is allowed only if it leaves the total collateralization ratio
+    of the CDP system at or above the MCR plus a margin. This limits repeated
+    redistributions, which could otherwise pull further CDPs below the MCR.
+\end{enumerate}
+
+Using the Earn Pool as the primary liquidation path reduces system debt \(Q_S\) immediately and
+avoids external auctions, which helps limit cascading effects during stressed conditions. Collateral
+beyond the penalty cap is a surplus. Normally the borrower can claim it. If the system is in Defensive
+Mode, the surplus stays in the CDP system and is shared across the remaining CDPs (see Section~\ref{sec:em_restrictions}).
+
+\subsection{Earn Pool}
+
+Each pAsset CDP system has its own Earn Pool. The contracts call it the Stability Pool, and
+its symbols keep the label SP. The Earn Pool is the protocol's first
+line of defense against undercollateralized CDPs in that system. The Earn Pool uses deposited
+pAssets to repay liquidated debt, reducing each depositor's balance in proportion to their
+share of the pool. In return, depositors receive pETH worth up to the debt repaid plus the
+liquidation penalty. When enough collateral is available to cover both, depositors effectively
+buy pETH at a discount. This mechanism ensures instant,
+in-protocol liquidations without auctions or external price discovery, thereby minimizing pETH
+price impact and maintaining tight peg stability.\\
+
+Beyond liquidation gains, Earn Pool depositors earn a continuous share of the pAsset's
+primary interest.
+Liquidation gains and yield are shared in proportion to each depositor's share of the pool. This
+structure makes the Earn Pool simultaneously a safety buffer and a yield-bearing
+instrument, aligning depositor incentives with overall system solvency.\\
+
+Liquidation gains taken shortly after a deposit pay a fee to the FeeRouter,
+which discourages deposits made just to capture an incoming liquidation.\\
+
+Earn Pool deposits and withdrawals are not restricted in Defensive or Recovery Mode. Liquidations
+against the pool stay live in both modes, subject to the rules in Section~\ref{sec:em_restrictions}.\\
+
+\subsection{Oracle}
+\label{sec:oracle}
+
+Polaris uses a two-layer oracle architecture: a generic onchain \emph{Medianiser} aggregates
+external feeds, and per-pAsset \emph{price feeds} combine the Medianiser price with the
+bonding-curve spot price to produce the price used for collateralization and liquidation.
+
+Each Medianiser handles one external price and holds up to three ordinary feeds in a fixed order, such
+as Chainlink ETH/USD. With three valid prices it uses the median. With one or two it uses the first valid
+price in that order. With none it falls back to the last good price it stored, which keeps operations such as
+closing a CDP available. A feed that gives an invalid answer is marked as failed
+and stays failed until it is replaced. The Medianiser has no manual price override.
+
+Only stewardship can propose a feed replacement. Once a timelock has passed, anyone can carry it out. The
+timelock applies whether the current feed is live, has been marked as failed, or is missing. Its length is
+fixed at deployment. Only one replacement of an ordinary feed can be pending at a time, so replacing two
+of the three feeds takes at least two timelocks. In return, a failed feed stays out of use while its replacement goes through the vote and timelock, and the price rests on the remaining feeds or the last good price until then.
+
+Direct minting and redemption can use a separate, lower-latency PSM feed. Its price is
+accepted only while all three ordinary feeds are valid, and it is clamped to within a set deviation of their
+median. Otherwise the PSM uses the ordinary price logic. Only stewardship can remove the dedicated
+PSM feed, and the normal stewardship vote is required. When the approved proposal is executed, the PSM
+returns to the ordinary price immediately, without a separate timelock.
+
+For pAssets such as USDp whose underlying is the U.S.\ dollar, the Medianiser provides the
+ETH/USD reference, and a per-pAsset price feed combines it with the bonding-curve marginal
+price to obtain the pETH/USD valuation used in CDPs. For pAssets pegged to other underlyings,
+the corresponding feed is added: GOLDp uses both an ETH/USD and an XAU/USD Medianiser to obtain a pETH/XAU valuation.
+
+The pETH/ETH price requires no external oracle: it is derived from the bonding curve's
+marginal price. Safety checks such as collateral ratios and liquidations use the curve price from
+before the current block's trades, so a trade cannot move them within the same block, for example
+with a flash loan. The PSM uses the live price, because that price is the exchange rate the
+user transacts at. No oracle is required for the
+pAsset's own market price, so the protocol does not need to import a stablecoin price feed. External dependency is
+deliberately limited to the underlying asset/USD references that any decentralized stablecoin
+must consume.
+
+\subsection{Reserve Model and System Metrics}
+\label{sec:reserve_metrics}
+
+This section formalizes how Polaris measures backing and system health onchain. Because Polaris
+internalizes issuance, liquidations, and redemptions, it is useful to distinguish between (i) the
+\emph{total} ETH reserve accumulated by the bonding curve and (ii) the portion used to assess backing of the stablecoin under different stress assumptions. These
+definitions are then summarized into a small set of system-wide health metrics that are referenced
+by liquidation policy, interest-rate logic, and the Defensive- and Recovery-Mode rules.
+
+\subsubsection{Bonding-curve reserve}
+
+Let the bonding curve marginal price be
+\[
+P_{\text{pETH/ETH}}(Q)=\alpha Q^\beta.
+\]
+Define the area function
+\[
+V(Q) \equiv \int_{0}^{Q}\alpha x^\beta \, dx
+= \frac{\alpha}{\beta+1}Q^{\beta+1}.
+\]
+Let \(Q_T\) be the right-edge curve coordinate and \(Q_B\) the floor supply (floor edge).
+Then the reserve accounted to the bonding curve (after prior burns) is the active-band area:
+\[
+R \equiv \int_{Q_B}^{Q_T}\alpha x^\beta \, dx
+= V(Q_T)-V(Q_B)
+= \frac{\alpha}{\beta+1}\bigl(Q_T^{\beta+1}-Q_B^{\beta+1}\bigr).
+\]
+For intuition, \(V(Q_T)\) is the gross cumulative area from zero, while \(R\) is the remaining reserve on the active band \([Q_B,Q_T]\). Floor Loans move ETH out of the curve without changing \(R\), so \(R\) equals the ETH held by the curve plus the ETH currently on loan.
+
+\subsubsection{Supply segmentation: collateral vs.\ float}
+\label{sec:reserve_model}
+
+Let \(C_T\) denote the total pETH collateral locked across all CDPs, and let
+\[
+Q_{\mathrm{float}} \equiv Q_T - C_T - Q_B
+\]
+denote the non-collateralized pETH in circulation (``float'').
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{02_supply_segments.png}
+  \caption{Bonding curve supply segmentation into the burned baseline \(Q_B\) (shown as
+  \(Q_{\mathrm{burned}}\)), non-collateralized float \(Q_{\mathrm{float}}\), and collateralized supply \(C_T\).}
+  \label{fig:supply_segments}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{03_reserve_and_debt.png}
+  \caption{Bonding-curve reserve \(R\) (area under the curve from \(Q_B\) to \(Q_T\)) shown alongside the debt \(Q_S\).}
+  \label{fig:reserve_and_debt}
+\end{figure}
+
+\subsubsection{System health metrics}
+
+Polaris summarizes the health of each CDP system via the collateral ratio and a reserve-based ratio.
+For one system with collateral \(C\) and debt \(Q_S\), the reserve-based ratio gives that collateral a
+proportional share of the curve's reserve, where \(Q_A = Q_T - Q_B\) is the circulating pETH supply:
+\begin{align}
+\phi_{cd}
+&= \frac{C \, P_{\text{pETH/USD}}}{Q_S}
+= \frac{C \alpha Q_T^{\beta} P_{\text{ETH/USD}}}{Q_S},\\[4pt]
+\phi_{rd}
+&= \frac{R \, C}{Q_A}\cdot\frac{P_{\text{ETH/USD}}}{Q_S}.
+\end{align}
+We also define the debt-to-reserve ratio as the inverse of \(\phi_{rd}\):
+\[
+\phi_{dr}=\phi_{rd}^{-1}.
+\]
+
+\paragraph{How to read these metrics:}
+\begin{itemize}
+  \item \(\phi_{cd}\) measures aggregate CDP collateralization and aligns with borrower-facing liquidation risk.
+  \item \(\phi_{rd}\) measures reserve-to-debt backing based on this system's share of the active bonding-curve reserve.
+  \item \(\phi_{dr}\) is the debt-to-reserve ratio and serves as the utilization input for secondary interest.
+\end{itemize}
+
+Alternative reserve definitions (e.g.\ effective and reduced reserves) are described in
+Appendix~\ref{app:alt_reserves} and focus on different reserve slices for analysis and policy use.
+
+\subsection{Fees: Burn--Rebuy--Distribute}
+\label{sec:fees}
+
+Nobody can pay out fees by hand. pETH-denominated fees pass through a single FeeRouter, which
+burns them, raising the floor, before anything is distributed, and splits the resulting rewards
+by a fixed formula. Each pAsset's primary interest passes through that pAsset's own router, which
+splits it by weights that stewardship sets within fixed minimums. Stewardship decides who can
+receive distributions; it cannot bypass the burn step.
+
+\subsubsection{Sources of revenue}
+
+The FeeRouter receives:
+\begin{itemize}
+    \item \textbf{Bonding-curve trade fees}: the dynamic fee charged on every pETH$\leftrightarrow$ETH
+    swap on the bonding curve, denominated in pETH.
+    \item \textbf{Floor-loan fees}: the borrowing fee and the performance fee on floor
+    appreciation, paid in ETH from the curve's reserve.
+    \item \textbf{POLAR conversions}: the pETH submitted in each conversion.
+    \item \textbf{Earn Pool early-claim fees}: the fee on pETH liquidation gains taken
+    shortly after a deposit, denominated in pETH.
+    \item \textbf{The yield reserve}: a one-time inflow of ETH at launch.
+\end{itemize}
+
+Three further streams do not pass through the FeeRouter:
+\begin{itemize}
+    \item \textbf{CDP primary interest}: continuous interest paid by CDP borrowers, denominated
+    in the corresponding pAsset and split by that pAsset's router.
+    \item \textbf{CDP secondary interest}: interest charged at any debt level, which rises with the
+    debt-to-reserve ratio; denominated in the corresponding pAsset and recycled inside the
+    CDP system (covered in Section~\ref{sec:interest_rates}). It is not protocol revenue.
+    \item \textbf{PSM mint and redemption fees}: dynamic fees on direct minting and redemption.
+    They are not paid out; they stay in the CDP system as extra collateral relative to debt.
+\end{itemize}
+
+\subsubsection{Burn--Rebuy--Distribute}
+\label{sec:burn_rebuy}
+
+Every pETH-denominated fee follows a four-step path before reaching a recipient:
+\begin{enumerate}
+    \item \textbf{Burn.} pETH waiting in the FeeRouter is burned, up to the per-block cap, which raises the floor price.
+    \item \textbf{ETH release.} The burn frees the corresponding ETH from the curve reserve
+    (Eq.~\ref{eq:burn_release}).
+    \item \textbf{Rebuy.} The FeeRouter uses this ETH, together with floor-loan fees, to buy pETH on the
+    curve without paying a buy fee. The purchase is deferred if the price was just pushed up sharply.
+    \item \textbf{Distribute.} The purchased pETH joins the unpaid balance. The whole balance is paid
+    out to the FeeRouter's recipients over a reward period $T_{\mathrm{rw}}$, which restarts with each purchase.
+\end{enumerate}
+
+\paragraph{How fast rewards are paid out.} After each purchase, the unpaid reward balance is paid
+out evenly over the reward period $T_{\mathrm{rw}}$. If another purchase occurs, the new rewards are
+added to the remaining balance and the period starts again. When purchases are much closer together
+than $T_{\mathrm{rw}}$, the payout rate is approximately $A/T_{\mathrm{rw}}$, where $A$ is the
+unpaid balance:
+\[
+\frac{dA}{dt} \;=\; I(t) \;-\; \frac{A}{T_{\mathrm{rw}}},
+\]
+where $I(t)$ is the rate at which new pETH is bought. Under this approximation, the unpaid portion
+of any one purchase falls as $e^{-t/T_{\mathrm{rw}}}$. With a 16-week reward period, half is paid out
+after about 11 weeks with frequent purchases. If there are no further purchases, half is paid out
+after 8 weeks. Under a steady inflow, the unpaid balance settles at $I\,T_{\mathrm{rw}}$ and payouts
+equal inflows, so rewards follow fee income smoothly instead of in bursts.
+
+Burning one pETH releases about $P_{\mathrm{floor}}$ ETH, and at spot price that ETH buys about
+$P_{\mathrm{floor}}/P_{\mathrm{pETH/ETH}}$ pETH. So roughly this fraction of each pETH fee is paid
+out as rewards, and the remainder stays burned.
+
+\paragraph{The floor never falls.} A burn is the only operation that moves the floor, and it
+only moves it up. The cap affects when a burn happens, not whether it happens. A rebuy funded by
+floor-loan fees can create rewards in a run that burns nothing, so a floor increase does not
+precede every reward purchase.
+
+\subsubsection{Recipients and weights}
+\label{sec:whitelist}
+
+\paragraph{FeeRouter (pETH).}
+There is one FeeRouter, shared by all pAssets. Stewardship approves each recipient and sets its
+minimum TVL $m_i$ and multiplier $\gamma_i$. Each recipient then reports its own TVL $h_i$.
+For an amount $F_{\text{total}}$ being distributed, the per-recipient distribution is
+\begin{equation}
+\label{eq:whitelist_dist}
+    w_i = \gamma_i \cdot \min\!\bigl(\max(h_i,\, m_i),\; h_{\max}\bigr), \qquad
+    s_i = \frac{w_i}{\sum_j w_j}, \qquad
+    f_i = s_i \cdot F_{\text{total}},
+\end{equation}
+where $h_{\max}$ is a fixed cap.
+Recipients report total value locked (TVL) because contract balances can omit assets deployed
+elsewhere, such as funds lent out. When calculating reward weights, the FeeRouter uses the minimum
+for reports below it and the cap for reports above it. The cap is well above expected TVL, so
+overstating TVL can still increase rewards. Stewardship can remove recipients that overreport.
+
+The main recipients are the CDP managers. A CDP manager reports its total collateral, so a CDP system with
+more collateral earns a larger share. It then shares the pETH among its CDPs in proportion to their debt.
+
+\paragraph{Primary interest routers (pAsset).}
+Each pAsset has its own router, and stewardship sets its weights directly, with no TVL formula. Two
+minimums are enforced onchain: the Earn Pool's share cannot go below 25\% of the pAsset's primary
+interest, and the sPOLAR share cannot go below 20\%. An example split is 80\% to the Earn Pool and 20\% to
+sPOLAR. Stewardship can add other recipients, which together can receive at most the remaining 55\%.
+
+\subsubsection{Stewardship of distribution}
+
+Stewardship can:
+\begin{itemize}
+    \item Add or remove FeeRouter recipients and set their minimum TVL and multiplier within fixed limits (Appendix~\ref{app:notation});
+    \item Set the weights on each primary interest router, subject to the two minimums.
+\end{itemize}
+Stewardship cannot bypass the burn and rebuy steps on pETH-denominated fees, take the Earn Pool
+share of primary interest or the sPOLAR share below their minimums, or change how the routers calculate distributions.
+See Section~\ref{sec:stewardship} for the full stewardship scope.
+
+\section{Economics}
+\label{sec:beta}
+
+This section focuses on the economic design of pETH and the launch path that seeds the bonding curve.
+We first explain the mechanisms that anchor pETH and the role of the curve parameter \(\beta\), then
+describe the bootstrap process that establishes initial reserves. With that base in place, the
+protocol can support additional products such as Floor Loans.
+
+\subsection{Economics of pETH}
+
+pETH is the endogenous collateral asset of Polaris. Its economic design serves
+three objectives simultaneously:
+\begin{enumerate}
+    \item Provide an ETH-correlated asset that captures protocol activity and reserve growth,
+    \item Ensure predictable collateralization dynamics for USDp, and
+    \item Maintain internal liquidity through the bonding curve.
+\end{enumerate}
+
+Because pETH is minted and redeemed along a bonding curve rather than through free-floating market
+dynamics, its value is anchored by the marginal curve price $P_{\mathrm{pETH/ETH}}$ (which determines
+issuance and exit) and by the pETH floor value. As a result, pETH behaves as a hybrid between an ETH
+derivative and a reserve-bearing asset, staying closely tied to ETH while offering distinct yield
+and convexity characteristics unavailable from liquid-staked or rebasing derivatives. This leads to
+the bonding curve exponent $\beta$ as the primary tuning parameter, described next.
+
+The bonding curve exponent $\beta$ governs
+the relationship between pETH supply and marginal price. In Polaris, $\beta$ is intentionally set
+small, with a launch value of $\beta = 0.15$. This choice ensures
+that pETH:
+\begin{itemize}
+    \item Remains strongly anchored to ETH,  
+    \item Grows reserves smoothly rather than aggressively, and  
+    \item Exhibits shallow curvature so that issuance and redemption costs remain predictable.  
+\end{itemize}
+These properties justify the positioning of pETH as an ETH-linked asset rather than a speculative token, while still enabling it to serve as highly efficient collateral.
+
+\subsection{Bootstrapping and Bonding-Curve Launch}
+\label{sec:bootstrap}
+
+\paragraph{Why a bootstrap:}
+A bonding curve cannot start at zero. Without a bootstrap it would have no reserve and an arbitrary
+price. Polaris therefore runs a one-time public bootstrap: deposits are collected first, and the
+curve's starting state is derived from the result.
+
+\paragraph{Deposits:}
+During a fixed window anyone can deposit ETH, with no limit per address. Two numbers
+fall over the window. The first is the limit on total deposits, which falls exponentially from a
+maximum to a minimum. The second is the yield reserve share: the part of all deposits that buys no pETH
+for depositors and instead sets the floor and funds the first rewards. It falls linearly from a
+maximum to a minimum. Where total deposits meet the falling limit, the bootstrap is full and the yield reserve share is fixed.
+If that never happens, the share ends at its minimum.
+Strong early demand therefore produces a larger launch with a larger yield reserve, which puts the floor closer to the spot
+price, while weaker demand can still produce a smaller launch later. Every depositor gets the same pETH terms, whenever they deposit.
+
+\paragraph{Launch or refund:}
+After the window closes, the curve is launched by a designated finalizer, which must happen before a deadline. The launch can happen only once, and only if the minimum amount was deposited. If the
+minimum is not reached, or the curve is not launched before the deadline, depositors reclaim their
+deposits in full.
+
+\paragraph{Starting state:}
+Let $V$ be total deposits and $F$ the yield reserve (the yield reserve share of $V$). The bootstrap
+sets $\alpha$ once, so that the floor price is exactly 1 ETH per pETH:
+\[
+\alpha = \bigl((1+\beta)F\bigr)^{-\beta}, \qquad
+Q_B = (1+\beta)F, \qquad
+Q_0 = Q_B\left(\frac{V}{F}\right)^{\frac{1}{1+\beta}}.
+\]
+Depositors receive the $Q_0 - Q_B$ pETH above the floor, backed by the remaining deposits $V - F$.
+
+\paragraph{The yield reserve:}
+At launch the yield reserve $F$ goes to the FeeRouter, which immediately uses it to buy pETH.
+That pETH is streamed to CDP borrowers as the first rewards, and it is not part
+of what depositors receive. Because the purchase is part of the launch itself, nobody can buy ahead of it.
+The purchase moves the curve to $Q_T = Q_B\bigl((V+F)/F\bigr)^{1/(1+\beta)}$, so the first tradable spot
+price is $\bigl((V+F)/F\bigr)^{\beta/(1+\beta)}$ ETH per pETH, which is above the floor.
+
+\paragraph{What depositors receive:}
+All depositors' pETH is split into fpETH and vpETH at launch and distributed in proportion to deposits. A
+depositor's full fpETH amount is available from launch. Their vpETH vests linearly from the close of
+the window.
+
+\paragraph{POLAR incentive:}
+The bootstrap can further be incentivized with POLAR. This can also be the fair-launch path of the token.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.5\linewidth]{bootstrap.png}
+    \caption{Illustrative bootstrap: the yield reserve sets the floor at 1 ETH per pETH, the rest of the deposits back depositors' pETH, and the yield reserve then buys reward pETH on the curve, which sets the first tradable spot price above the floor.}
+    \label{fig:bootstrap}
+\end{figure}
+
+With the curve seeded, the system can support USD issuance and optional Floor Loans, described in the following sections.
+
+\subsection{pETH Split: Floor and Premium Components}
+\label{sec:split}
+
+Holders may split 1 pETH into 1 fpETH (the floor-tracking leg) plus 1 vpETH
+(the residual leg) and recombine permissionlessly at any time. The split is 
+a pure decomposition with no fees or slippage and without any time delay, letting 
+two distinct exposures live in separate, independently transferable tokens. fpETH
+inherits the bonding curve's monotonically non-decreasing floor; vpETH absorbs
+everything above it. Together they reconstitute pETH with the identity
+\(V_{\mathrm{fpETH}} + V_{\mathrm{vpETH}} = P_{\mathrm{pETH/ETH}}\).
+
+\subsubsection{Mechanics}
+
+Anyone can split and merge, instantly and without fees:
+
+\begin{itemize}
+    \item \textbf{Split.} \(n\) pETH becomes \(n\) fpETH plus \(n\) vpETH. The pETH stays locked in the
+    split contract, so the fpETH and vpETH supplies are always equal and fully backed by locked pETH.
+
+    \item \textbf{Merge.} \(n\) fpETH plus \(n\) vpETH become \(n\) pETH again. It is the exact inverse
+    of a split, so the holder needs both legs in equal amounts.
+\end{itemize}
+
+There is deliberately no direct way to redeem fpETH. A holder wanting ETH out has
+two routes. They can lock fpETH and borrow against it at the full floor value, less a borrowing fee
+and without liquidation risk (see Section~\ref{sec:eth_loans}). Or they can acquire an equal amount of vpETH,
+merge the pair into pETH, and sell it on the curve. If fpETH trades below the net proceeds of a new
+loan, a buyer can acquire fpETH and borrow against it, which creates an arbitrage towards that value.
+Because the loan is always available, it holds fpETH's price near the floor from below just as a
+redemption would, so a direct redemption path would add complexity without adding a guarantee.
+
+\subsubsection{Value Identities}
+\label{sec:split_identities}
+
+Let \(P\) denote the bonding-curve spot price \(P_{\mathrm{pETH/ETH}}\)
+and \(P_{\mathrm{floor}} = \alpha\,Q_B^\beta\) denote the floor price.
+
+The intrinsic value of each component is
+\begin{equation}
+\label{eq:split_identity}
+V_{\mathrm{fpETH}} = P_{\mathrm{floor}}, \qquad
+V_{\mathrm{vpETH}} = P - P_{\mathrm{floor}},
+\qquad
+V_{\mathrm{fpETH}} + V_{\mathrm{vpETH}} = P.
+\end{equation}
+The sum constraint is enforced by arbitrage: any deviation between the market
+price of pETH and the sum of the legs creates a free split-or-merge round-trip
+that closes the gap.
+
+The floor ratio
+\begin{equation}
+\label{eq:split_rf}
+r_f \;\equiv\; \frac{P_{\mathrm{floor}}}{P} \;\in\; (0, 1]
+\end{equation}
+captures how much of pETH's market value sits in the floor leg vs.\ the volatile
+leg. Equivalently \(V_{\mathrm{fpETH}}/P = r_f\) and \(V_{\mathrm{vpETH}}/P = 1 - r_f\).
+
+\paragraph{vpETH leverage.}
+Holding vpETH is equivalent to holding pETH funded by ``borrowing''
+\(P_{\mathrm{floor}}\) per unit. Defining leverage as pETH exposure per unit of
+vpETH equity gives
+\begin{equation}
+\label{eq:split_leverage}
+\mathcal{L} \;=\; \frac{P}{V_{\mathrm{vpETH}}} \;=\; \frac{1}{1 - r_f}.
+\end{equation}
+Indicative values: \(r_f = 0.5 \Rightarrow \mathcal{L} = 2.0\times\), and
+\(r_f = 0.7 \Rightarrow \mathcal{L} \approx 3.3\times\).
+
+This formula describes the \emph{instantaneous} sensitivity of vpETH returns
+to pETH price moves at constant \(P_{\mathrm{floor}}\). Floor appreciation is
+absorbed by fpETH, not vpETH; over horizons where the floor itself rises
+materially, the realized vpETH leverage is lower than \(1/(1-r_f)\) at entry.
+Short-run market moves are dominated by demand and not by floor growth, so
+vpETH behaves as a leveraged pETH on trading horizons; long-run holders
+internalize a smaller fraction of the floor-implied compounding.
+
+\subsubsection{fpETH as Collateral and Oracle}
+\label{sec:split_collateral}
+
+fpETH has two structural properties that make it an unusually clean
+collateral asset:
+
+\begin{itemize}
+    \item \textbf{Monotonic non-decreasing intrinsic value.} The floor price
+    \(P_{\mathrm{floor}} = \alpha\,Q_B^\beta\) only rises (when pETH burns
+    advance the cumulative baseline \(Q_B\)) or stays flat. fpETH's intrinsic
+    value never falls. Slashing, depeg, and reserve drawdowns, which are failure modes
+    that hit other ETH-correlated collaterals, do not apply.
+
+    \item \textbf{Deterministic onchain oracle.} \(P_{\mathrm{floor}}\) is
+    computed from onchain bonding-curve state, not from external feeds, TWAPs,
+    or DEX-mid prices. It cannot be pushed down, and the per-block burn cap limits how far
+    it can be pushed up in one block.
+\end{itemize}
+
+These two properties together enable lending markets to offer fpETH a
+high loan-to-value ratio against ETH-denominated debt with structurally low
+oracle risk. The protocol's own floor-loan product takes
+the property to its limit: it lends out the full floor value (\(\chi = 1\))
+and is non-liquidatable by construction. External lending markets and treasuries holding fpETH
+inherit the same monotonicity guarantee on the collateral side.
+
+\subsubsection{Premium Dynamics and Pricing}
+
+Within the sum constraint of Eq.~\eqref{eq:split_identity}, the secondary-market
+prices of fpETH and vpETH can drift away from their intrinsic values. The
+\emph{internal premium}
+\(\pi = P_{\mathrm{fpETH}}^{\mathrm{market}} - P_{\mathrm{floor}}\)
+captures the extent to which holders of fpETH pay above floor for the
+no-downside guarantee, and is bounded above by \(P - P_{\mathrm{floor}}\):
+any \(\pi\) larger than this is closed by buying pETH directly and splitting.
+
+The \emph{standalone valuation} of fpETH on the open market depends on the
+floor appreciation rate, the opportunity cost of holding fpETH instead of
+external ETH-yield products, and the value market participants assign to the
+no-downside guarantee. This paper commits only to the sum
+constraint and the arbitrage paths that pin it.
+
+\subsubsection{Use Cases}
+
+\begin{itemize}
+    \item \textbf{fpETH for safety and collateral.} Treasury asset whose floor value in ETH
+    never falls; high-LTV input to lending markets;
+    composable as the price-floor leg of structured ETH products.
+
+    \item \textbf{vpETH for premium exposure.} Direct exposure to
+    pETH's volatile premium with built-in leverage \(\mathcal{L} = 1/(1-r_f)\)
+    and bounded downside (vpETH cannot trade below zero). Useful for
+    expressing a directional view on protocol growth without selling pETH
+    outright.
+
+    \item \textbf{vpETH lending.} External lending markets can list vpETH,
+    letting holders supply it for yield and letting borrowers sell borrowed
+    vpETH to hedge a minting position or short the premium outright. The
+    protocol does not depend on any specific venue, as instead any isolated lending
+market can serve this role, and stewardship can approve such a market as a fee recipient
+so that it shares in distributed yield.
+
+    \item \textbf{pETH unchanged.} Holders who want both exposures retain
+    pETH directly; the split is opt-in and reversible.
+\end{itemize}
+
+\subsubsection{Risks Specific to the Split}
+
+\begin{itemize}
+    \item \textbf{vpETH value collapse.} As \(r_f \to 1\), \(V_{\mathrm{vpETH}}
+    \to 0\). vpETH holders take the full mark-to-market hit; downside is
+    bounded at zero (vpETH cannot trade negative).
+
+    \item \textbf{Conditional reflexive loop.} If a deep secondary market for
+    pETH borrowing emerges, leveraged minters could in principle feed back
+    through the split dynamics and amplify volatility. The risk is contingent
+    on that market existing at scale; the protocol does not enable it
+    natively.
+
+    \item \textbf{Exit is a borrow, not a sale.} The floor guarantee is
+    delivered by Floor Loans, so realizing floor value
+    means opening a debt position against locked fpETH rather than selling it.
+    Holders wanting a clean exit merge back into pETH and sell on the bonding
+    curve, or trade the leg on the secondary market.
+
+    \item \textbf{Secondary-market depth at launch.} Until dedicated fpETH and
+    vpETH liquidity venues mature, holders rely on the split/merge round-trip
+    against the bonding curve to synthesize the missing leg's depth.
+
+    \item \textbf{Loans can strand vpETH.} Merging needs equal amounts of fpETH and
+    vpETH. fpETH locked in long-term floor loans is not available to merge, which can leave
+    vpETH holders without a matching leg.
+\end{itemize}
+
+\subsection{Floor Loans}
+\label{sec:eth_loans}
+
+In addition to USD-denominated borrowing (minting \(\mathrm{USDp}\)), Polaris supports a
+second, orthogonal credit product: Floor Loans collateralized by \(\mathrm{fpETH}\) (reserve loans in the contracts). A user
+locks \(\mathrm{fpETH}\) into a floor-loan position and borrows \(\mathrm{ETH}\) directly
+from the bonding-curve reserve. The position is non-liquidatable by construction: the debt
+starts at the full \(\mathrm{fpETH}\) floor value (which only ever rises), and the
+protocol fee on the loan grows debt no faster than the floor itself.
+
+\paragraph{Why \(\mathrm{fpETH}\) is the collateral asset.}
+\(\mathrm{fpETH}\) is the floor component of the pETH split.
+Its intrinsic value tracks \(P_{\mathrm{floor}}\) and is therefore monotonically
+non-decreasing. This makes
+\(\mathrm{fpETH}\) an oracle-stable, non-volatile collateral asset: the floor value of locked
+collateral never falls, regardless of where \(\mathrm{pETH}\) trades on the secondary market.
+
+\subsubsection{Borrow Limit and Reserve Flows}
+
+Let \(C\) be the amount of \(\mathrm{fpETH}\) locked in a loan and \(D\) the outstanding
+ETH debt. A new loan records the full floor value of the collateral as debt:
+\begin{equation}
+\label{eq:eth_loan_borrow}
+D \;=\; C \cdot P_{\mathrm{floor}}.
+\end{equation}
+There is no partial-borrow option: the user chooses the collateral, and the contract sets the debt
+(\(\chi \equiv 1\)). A small borrowing fee is deducted from the ETH sent to the
+borrower and goes to the FeeRouter; the borrower still owes the full recorded amount. Borrowed ETH leaves the curve's holdings;
+repayments return it. The protocol therefore lends \emph{out of} reserve rather than minting new
+debt. Total debt cannot exceed locked fpETH times the floor price, which is always below \(R\).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{11_eth_loan.png}
+  \caption{Floor loan against \(\mathrm{fpETH}\) collateral at the full floor value: \(D = C \cdot P_{\mathrm{floor}}\) when a loan opens.}
+  \label{fig:eth_loan}
+\end{figure}
+
+\paragraph{Operations.}
+A floor loan has three operations:
+\begin{itemize}
+    \item \textbf{Open:} deposit \(C\) \(\mathrm{fpETH}\), record debt \(D = C \cdot P_{\mathrm{floor}}\), and receive that ETH less the borrowing fee.
+    \item \textbf{Adjust:} add or remove collateral. The debt is then reset to the full floor value of the resulting collateral. If that is above the current debt, the borrower receives the difference less the borrowing fee; if below, the borrower repays the difference. An adjustment with no collateral change draws any capacity added by floor growth.
+    \item \textbf{Close:} repay the full debt and unlock all collateral.
+\end{itemize}
+A user may hold several loans.
+
+\subsubsection{Performance Fee on Floor Appreciation}
+\label{sec:eth_loan_fees}
+
+Floor Loans carry no time-based interest. The fee is a fraction \(f_{\mathrm{RL}} \in [0, 1]\) of the
+bonding-curve floor's appreciation. Each time fees accrue, the protocol compares the floor price
+\(P_{\mathrm{floor}}\) with the floor price at the previous accrual \(P_{\mathrm{floor}}^{\mathrm{prev}}\),
+computes the floor growth
+\(g \equiv P_{\mathrm{floor}} / P_{\mathrm{floor}}^{\mathrm{prev}} - 1 \ge 0\),
+and raises every loan's debt by the same factor:
+\begin{equation}
+\label{eq:appreciation_carry}
+D_{\mathrm{new}} \;=\; D \cdot \bigl(1 + f_{\mathrm{RL}} \cdot g\bigr).
+\end{equation}
+The increase in total debt is the fee for the period. It is transferred from the bonding-curve
+reserve to the FeeRouter.
+
+\paragraph{The fee depends on utilization.}
+Utilization is the share of circulating pETH whose fpETH is locked in loans,
+\(u = C^{\mathrm{tot}} / Q_A\). \(f_{\mathrm{RL}}\) follows a piecewise-linear curve in \(u\) that reaches
+$100\%$. For example, it can be $0.5\%$ at zero utilization, $10\%$ at $25\%$ utilization, and $100\%$ at $75\%$ utilization
+and above. As more of the supply is locked in loans, loans therefore become
+more expensive. Stewardship can change this curve, but the fee can never exceed $100\%$. Floor
+growth up to the change is charged under the old curve.
+
+\paragraph{Accrual is event-driven.}
+The floor advances only when the FeeRouter burns pETH, so this fee is
+triggered by floor advances rather than wall-clock time. Idle loans pay nothing while the floor
+is flat. Fees accrue whenever a loan is opened, adjusted or closed.
+
+\subsubsection{Non-Liquidation Invariant}
+\label{sec:eth_loan_invariant}
+
+Suppose a loan opens at \(t_0\) with \(D_0 \le C \cdot P_{\mathrm{floor}}(t_0)\). Between
+\(t_0\) and a later time \(t\) the floor undergoes a sequence of advances
+\(g_1, \ldots, g_n \ge 0\), with fee fractions \(f_1, \ldots, f_n \le 1\). By Eq.~\eqref{eq:appreciation_carry} and the floor's
+multiplicative composition,
+\[
+D(t) \;=\; D_0 \prod_{i=1}^n \bigl(1 + f_i g_i\bigr),
+\qquad
+P_{\mathrm{floor}}(t) \;=\; P_{\mathrm{floor}}(t_0) \prod_{i=1}^n \bigl(1 + g_i\bigr).
+\]
+The ratio of debt to the collateral's floor value therefore evolves as
+\[
+\frac{D(t)}{C \cdot P_{\mathrm{floor}}(t)}
+\;=\;
+\frac{D_0}{C \cdot P_{\mathrm{floor}}(t_0)}
+\;\cdot\;
+\prod_{i=1}^n \frac{1 + f_i g_i}{1 + g_i}.
+\]
+Each factor \((1 + f_i g_i)/(1 + g_i) \le 1\) since \(f_i \le 1\) and \(g_i \ge 0\). Thus
+the loan's debt-to-floor ratio never increases, the loan can never
+become underwater, and the protocol does not need a liquidation mechanism for Floor Loans.
+
+\subsubsection{Use Cases}
+
+Floor Loans support three principal flows:
+\begin{itemize}
+    \item \textbf{Looping (levered \(\mathrm{fpETH}\)).} Borrow ETH against
+    \(\mathrm{fpETH}\), buy \(\mathrm{pETH}\) with the borrowed ETH, split it,
+    and lock the new \(\mathrm{fpETH}\) as further collateral. This can be done atomically with a flash loan.
+    Each draw pays the borrowing fee.
+    Unlike looped positions on liquidatable collateral, this construction has no
+    cascade dynamic: the loan is non-liquidatable, as shown above,
+    so an adverse move in \(P_{\mathrm{pETH}}\) cannot force an unwind.
+    \item \textbf{ETH yield routing.} Convert borrowed ETH into an LST or other
+    ETH-denominated yield strategy while retaining \(\mathrm{fpETH}\) exposure to floor
+    growth. The performance fee captures the protocol's share.
+    \item \textbf{Liquidity bridge.} A user holding \(\mathrm{fpETH}\) can access ETH
+    liquidity without selling the floor exposure, which is useful for \(\mathrm{fpETH}\)
+    integrations into external lending markets, treasuries, and yield-tokenization
+    venues.
+\end{itemize}
+For the rest of the system, Floor Loans earn fees on reserve that would otherwise sit idle and support
+\(\mathrm{pETH}\) demand at the splitter. They are also self-regulating: the fee rises with utilization.
+
+\subsection{Interest rates}
+\label{sec:interest_rates}
+Each pAsset CDP system charges a dynamically determined interest rate to its borrowers. All CDPs in a
+system pay the same rate, which is the sum of a primary and a secondary component. Interest accrues
+continuously on debt.
+
+\begin{enumerate}
+    \item \textbf{Primary interest} (public name: Peg Stability Rate): charged on the debt and split by
+    the pAsset's primary interest router, where the Earn Pool and
+    sPOLAR each have a minimum share.
+    \item \textbf{Secondary interest} (public name: Protocol Safety Rate): charged on the debt and
+    recycled back to the CDPs in proportion to their collateral amounts, so it nets to zero across the system.
+\end{enumerate}
+
+\subsubsection{Primary interest}
+The primary interest rate is set autonomously by the system based on direct minting and
+redemption activity. CDP borrowing does not move it. Redemptions raise the rate and mints lower it:
+\begin{itemize}
+    \item Redemptions signal a weak pAsset, so a higher rate raises the cost of borrowing and the yield for holding.
+    \item Mints signal a strong pAsset, so a lower rate encourages borrowing and lowers that yield.
+\end{itemize}
+
+Consequently, the primary interest rate aims to keep the pAsset close to peg, and thereby to minimize redemption and minting activity.\\
+
+Let \(\Delta M\) and \(\Delta R\) be the amounts minted and redeemed in one PSM operation, \(Q_S\) the total debt before it, and \(s_{\mathrm{peg}}\) the sensitivity. The protocol keeps a stored value \(I\) and updates it on each operation:
+\[
+I \;\leftarrow\; I \;-\; s_{\mathrm{peg}} \log_2\!\left(\frac{Q_S + \Delta M - \Delta R}{Q_S}\right),
+\qquad
+r_{\mathrm{peg}} \;=\; \min\bigl(r_{\mathrm{peg,max}},\, \max(r_{\mathrm{peg,min}},\, I)\bigr).
+\]
+The update is additive, and only the returned rate is clamped. Keeping the stored value unclamped prevents round trips around a bound from ratcheting the rate.\\
+
+The primary rate is initialized per pAsset, for example $r_{\mathrm{peg}}^{(\mathrm{USDp})} = 8\%$ and
+$r_{\mathrm{peg}}^{(\mathrm{GOLDp})} = 5\%$. Stewardship can change the sensitivity, for example $s_{\mathrm{peg}} = 0.2$. The bounds, for example $r_{\mathrm{peg,min}} = 0\%$ and $r_{\mathrm{peg,max}} = 250\%$, are fixed at deployment. At $s_{\mathrm{peg}} = 0.2$ a redemption of $1\%$ of debt raises the stored value by about $0.29$ percentage points.
+
+\subsubsection{Secondary interest}
+The secondary rate is a safety feature intended to maintain a healthy reserve-to-debt ratio, keeping the stablecoin sufficiently over-collateralized with ETH. Because the secondary interest is paid back to the CDPs in proportion to their collateral, risky positions pay safer ones. This incentivizes voluntary debt reduction by borrowers, as well as collateral top-ups and collateral-only deposits, thereby enhancing the demand for pETH and thus its price. It is not protocol revenue. \\
+
+The utilization metric is the system's debt-to-reserve ratio \(\phi_{dr}(t)\).
+
+The secondary rate follows a kinked linear schedule in \(\phi_{dr}\) with a change in slope at \(\phi_{dr,k}\):
+\[
+r_{\text{util}}(t)=
+\begin{cases}
+r_{\min} + (r_k - r_{\min})\,\dfrac{\phi_{dr}(t)}{\phi_{dr,k}} & \text{if } \phi_{dr}(t) \le \phi_{dr,k},\\[8pt]
+r_k + (r_{\max} - r_k)\,\dfrac{\phi_{dr}(t)-\phi_{dr,k}}{1-\phi_{dr,k}} & \text{if } \phi_{dr,k} < \phi_{dr}(t) < 1,\\[8pt]
+r_{\max} & \text{if } \phi_{dr}(t) \ge 1.
+\end{cases}
+\]
+Example values are $r_{\min} = 0\%$, $\phi_{dr,k} = 0.75$, $r_k = 2\%$, and $r_{\max} = 100\%$. With these values the kink comes before Defensive Mode, and the curve is much steeper above it. Stewardship may change all four parameters within onchain bounds.
+
+\paragraph{What each position earns.}
+Borrowers and collateral-only positions earn differently. pETH rewards from the FeeRouter are shared
+in proportion to debt, so a collateral-only position receives none of them, while secondary interest
+is shared in proportion to collateral, so it does. A borrower whose gains exceed the interest paid has
+a negative effective rate, and this is intended. Secondary-interest gains and redemptions can also take
+a CDP's debt below zero. The excess is then minted to the owner as the pAsset. Defensive and Recovery
+Mode restrict this (see Section~\ref{sec:em_restrictions}).
+
+\subsection{Defensive Mode and Recovery Mode}
+
+Each pAsset CDP system carries its own two-tier safety state. \emph{Defensive Mode}
+stops new borrower debt and blocks borrower operations that would weaken backing once the system's
+reserve-to-debt ratio falls towards the level of full collateralization.
+\emph{Recovery Mode} takes over once reserves no longer cover debt. It keeps every Defensive Mode
+restriction and adds a pro-rata redemption haircut.
+Two design choices shape both
+tiers: (i) the bonding curve continues to process pETH$\leftrightarrow$ETH
+swaps unconditionally, and (ii) the haircut is decoupled from the gating threshold:
+restrictions kick in early, while the haircut activates only when reserves no longer
+cover outstanding debt.
+
+\subsubsection{Trigger and thresholds}
+
+For a given pAsset CDP system with total collateral $C$ in pETH and outstanding pAsset debt $D$, with
+curve reserve $R$ and circulating pETH supply $Q_A = Q_T - Q_B$, define
+\begin{equation}
+\label{eq:em_phi_rd}
+\phi_{rd} \;=\; \frac{R \cdot C}{Q_A} \cdot \frac{P_{\mathrm{ETH}/u}}{D},
+\end{equation}
+where $P_{\mathrm{ETH}/u}$ is the ETH price in the pAsset's reference unit $u$ (USD for
+USDp, XAU for GOLDp, etc.). The first factor gives the system's collateral a
+proportional share of the curve's reserve. The system is in Defensive Mode whenever
+\[
+\phi_{rd} \;<\; \rho_{\mathrm{dm}},
+\]
+and in Recovery Mode once $\phi_{rd} < 1$, the point at which reserves no
+longer cover outstanding debt. The Recovery threshold is fixed at full backing by
+definition. The Defensive trigger $\rho_{\mathrm{dm}}$ is fixed at deployment and must be at least
+the ratio required for new debt and collateral withdrawals, for example equal to it at $120\%$.
+
+Nobody switches either mode on or off. The mode follows from the current ratio, so each tier
+lifts automatically once $\phi_{rd}$ rises back above the level that triggered it. No stewardship
+action is needed.
+
+Outside Defensive Mode a separate rule applies: \emph{borrower actions cannot themselves
+push the system into Defensive Mode}. Any open, adjust, close, settlement of debt below zero, or direct mint that would take
+$\phi_{rd}$ below $\rho_{\mathrm{dm}}$ is not allowed. Entry therefore comes from other events: movements
+in $P_{\mathrm{ETH}/u}$, trading on the curve, and interest accrual.
+
+Both modes apply per pAsset system:
+USDp's CDPs and GOLDp's CDPs maintain independent Defensive- and Recovery-Mode states. All systems do
+share one curve reserve, so reserve depletion can affect them together.
+
+\subsubsection{Operational restrictions}
+\label{sec:em_restrictions}
+
+The following table summarizes the two regimes: Defensive Mode
+($1 \le \phi_{rd} < \rho_{\mathrm{dm}}$) and Recovery Mode ($\phi_{rd} < 1$).
+``Not lower'' means the operation must not reduce $\phi_{rd}$.
+
+\begin{center}
+\begin{tabular}{@{} l c c @{}}
+\hline
+\textbf{Operation} & \textbf{Defensive} & \textbf{Recovery} \\
+\hline
+BC swap                         & live & live \\
+Direct mint                     & must end outside Defensive & idem \\
+Direct redeem                   & live (full value) & live (pro-rata) \\
+CDP open with debt              & blocked & blocked \\
+CDP open without debt           & not lower & not lower \\
+CDP deposit / repay             & not lower & not lower \\
+CDP borrow                      & blocked & blocked \\
+CDP withdraw                    & not lower & not lower \\
+CDP close                       & not lower & not lower \\
+Liquidations                    & not lower & not lower \\
+Earn Pool deposits and withdrawals & live & live \\
+Interest accrual                & live & live \\
+Floor Loans                     & live & live \\
+POLAR conversions               & live & live \\
+\hline
+\end{tabular}
+\end{center}
+
+Pure collateral additions and pure debt repayments satisfy the ``not lower'' rule, and so does a
+withdrawal combined with enough repayment. New and adjusted CDPs must also meet the normal minimum
+collateral ratio $\rho_L$, or the higher ratio when collateral is withdrawn. Settling a CDP whose debt has
+gone below zero creates new pAsset. In either mode it can therefore be settled only together with a
+collateral top-up large enough that $\phi_{rd}$ does not fall. Otherwise the CDP keeps its gains and can be
+settled once $\phi_{rd}$ is back at or above $\rho_{\mathrm{dm}}$.
+
+Liquidation rules are not tied to a mode. Whenever $\phi_{rd}$ is below the minimum collateral ratio,
+a liquidation that would lower $\phi_{rd}$ is not allowed. At or above that level, a liquidation cannot lower
+$\phi_{rd}$, because the liquidated CDP is itself below the minimum collateral ratio. Separately, any liquidation that
+redistributes debt must leave the total collateral ratio at or above the minimum collateral ratio plus a margin, in every mode. The one
+liquidation rule that does follow the mode concerns surplus: below $\rho_{\mathrm{dm}}$, collateral above the
+penalty cap stays in the system instead of returning to the borrower.
+
+\subsubsection{Pro-rata redemption}
+\label{sec:em_prorata}
+
+When $\phi_{rd} < 1$ reserves do not cover debt, although collateral valued at spot may still exceed it. Paying
+redeemers in full would let the first arrivals receive more reserve per unit of debt than those who follow.
+Polaris instead applies a proportional haircut. For a
+redemption that would nominally deliver $\Delta C$ pETH of collateral after the redemption fee, the actual
+payout is
+\begin{equation}
+\label{eq:em_haircut}
+\Delta C_{\mathrm{actual}} \;=\; \Delta C \cdot \min\bigl(1,\, \phi_{rd}\bigr).
+\end{equation}
+At $\phi_{rd} = 0.8$ the redeemer receives $80\%$ of the nominal payout; at
+$\phi_{rd} \ge 1$ the haircut is inactive and redemption proceeds in full (still
+subject to the standard redemption fee, which continues to update normally).
+
+Each haircut redemption raises $\phi_{rd}$, because it cancels debt in full while paying out less
+collateral. This remains true even if the redeemed pETH is immediately sold on the curve. A later redeemer therefore
+faces a smaller haircut than an earlier one, so the haircut gives no first-mover advantage. Each redemption does raise
+the redemption fee until it decays, so within a short window an earlier redeemer can still receive more.
+The result also depends slightly on sequence: splitting a redemption into smaller parts returns slightly more collateral than one large redemption.
+
+The haircut threshold is decoupled from the Defensive-Mode trigger by design. The window
+$1 \le \phi_{rd} < \rho_{\mathrm{dm}}$ is a precautionary regime: new debt issuance
+is gated, but redeemers still receive full value because the
+system can in fact pay them. Only when reserves drop below 100\% of debt (Recovery
+Mode) does the haircut activate.
+
+\subsubsection{Returning to normal operation}
+
+A system leaves both regimes whenever $\phi_{rd}$ recovers above $\rho_{\mathrm{dm}}$.
+The relevant paths are:
+\begin{itemize}
+    \item \textbf{Price recovery.} A rebound in $P_{\mathrm{ETH}/u}$ raises the numerator
+    of Eq.~\eqref{eq:em_phi_rd} directly. This is the most common exit in practice.
+    \item \textbf{Liquidations.} Liquidations stay available in both
+    tiers and retire debt against the Earn Pool, lifting $\phi_{rd}$ towards the trigger.
+    \item \textbf{Fresh CDP collateral.} Collateral additions to CDPs raise $C$, which raises
+    $\phi_{rd}$ proportionally.
+    \item \textbf{Debt repayment.} Repayments reduce $D$, which also raises $\phi_{rd}$.
+    \item \textbf{Haircut redemptions (when $\phi_{rd} < 1$).} Each one raises $\phi_{rd}$.
+    \item \textbf{Secondary interest.} The secondary rate reaches its maximum at full backing, which pushes
+    risky borrowers to reduce debt and rewards collateral-only deposits.
+\end{itemize}
+New CDP debt is blocked in both regimes. A direct mint in Defensive Mode succeeds only if it lifts
+$\phi_{rd}$ back to the trigger, which in practice takes a very high mint fee.
+
+\subsubsection{Why bonding-curve swaps stay live}
+
+The bonding curve is unaware of any individual CDP system: it processes pETH$\leftrightarrow$ETH
+swaps based on its own supply and reserve state. Disabling swaps during a stablecoin
+crisis would penalize pETH holders who carry no stablecoin exposure, would remove the
+main path that lets arbitrageurs rebalance pETH price during stress, and would make both
+regimes far more brittle than the underlying solvency state warrants. Polaris keeps
+swaps unconditionally live and concentrates gating on the operations that directly
+manage pAsset debt.
+
+\subsection{Additional pAssets and Open Architecture}
+
+Polaris's CDP framework is designed as an open layer: any pegged asset
+that can be priced against ETH and whose interest-rate regime the bonding
+curve can sustain (a positive charged rate, or a negative effective rate once it earns pETH rewards) is a candidate for issuance on
+the same reserve. USDp and GOLDp are the first instances; CHFp, EURp, and
+other low-rate FX pegs would use the same contracts.\\
+
+Beyond pAssets, the same reserve substrate anchors non-issuance products:
+the fpETH/vpETH splitter and fpETH-collateralized
+Floor Loans both build on pETH without altering
+the bonding-curve invariants. The
+protocol's fee-routing rails are open to whitelisted external integrations
+as well: any contract admitted as a recipient can
+share in the same pETH rewards or primary interest (see
+Section~\ref{sec:fees}), turning pETH and USDp into composable yield
+infrastructure for downstream DeFi.\\
+
+Deploying a new pAsset market needs no protocol permission. Anyone can stand up an
+independent CDP system, with its own CDP manager, Earn Pool, PSM, and
+price feed, against the shared pETH reserve. Builders can also create other products
+using pETH without approval. What stewardship controls is
+narrower and separate: eligibility for the protocol's \emph{yield
+streams}. Becoming a FeeRouter recipient is a
+stewardship decision, so a new market can launch freely but earns a share
+of pETH rewards only once approved. Markets built from the standard contracts send at least 20\% of
+their primary interest to a recipient fixed when they are deployed; for Polaris's own markets, that recipient is sPOLAR.
+Each new market adds demand for pETH as collateral, and each of Polaris's own markets adds a primary interest
+stream to the revenue that sPOLAR shares in.\\
+
+\section{POLAR Tokenomics}
+\label{sec:tokenomics}
+
+POLAR is the stewardship and value-accrual token of Polaris. A fixed initial supply of
+$100{,}000{,}000$ POLAR is minted once at deployment to an initial holder. The final distribution, including allocation and
+vesting, will be published closer to launch. After that, the only way to create POLAR is the one-way
+pETH$\rightarrow$POLAR conversion auction: there are no protocol
+emissions and no other issuance path. Each conversion sends the submitted pETH to the FeeRouter,
+where it is burned, raising the floor. The ETH released buys pETH that is paid out as rewards.
+All issuance after deployment depends on conversion activity.
+
+\subsection{sPOLAR Staking}
+
+POLAR holders stake their tokens to obtain sPOLAR, the unit of stewardship participation
+and revenue claim. For an amount $A$ staked until expiry $t_{\mathrm{expiry}}$, voting
+power decays linearly to zero over the maximum staking duration $T_{\max}$:
+\begin{equation}
+\label{eq:vepolar_voting_power}
+v(t) \;=\; A \cdot \frac{\max\bigl(0,\; t_{\mathrm{expiry}} - t\bigr)}{T_{\max}}.
+\end{equation}
+A stake can also be made \textbf{permanent}, which fixes voting power at $A$. The owner can later
+end a permanent stake, which restarts the linear decay from the maximum duration.
+Stakes are transferable: a stake can change owner without being unstaked. A stake's end date can be
+extended. Two stakes of the same owner can be merged once they end at the same time, which the owner
+can arrange by extending the earlier one; two permanent stakes can always be merged. A stake cannot be split.
+
+\paragraph{Revenue claim.}
+sPOLAR holders earn a share of each pAsset's primary interest, paid in that pAsset. Onchain constraints keep this share at or above 20\%.
+This is the mandatory value-accrual stream for POLAR: conversions lift the floor, the rising curve rewards
+CDPs, and the interest CDPs pay flows back to sPOLAR. sPOLAR does not receive the pETH rewards from the FeeRouter.
+
+\subsection{Conversion Mechanism}
+\label{sec:conversion_mechanism}
+Anyone can convert pETH to POLAR irreversibly. To do this pETH are sent to the FeeRouter for burning. The amount of POLAR minted in exchange is determined by the conversion price $\tilde{P}_{\text{POLAR/pETH}}$. This price is dynamic and designed to rate-limit conversions and prevent excessive dilution of POLAR.\\
+
+\subsubsection{Auction price}
+Conversions will normally only occur whenever the external market price exceeds the offered price: $P_{\text{POLAR/pETH}} > \tilde{P}_{\text{POLAR/pETH}}$. In this case conversions are an arbitrage operation, which is intended.\footnote{Conversions are a rather complex operation and it is expected that conversions will be handled by MEV and arbitrage bots rather than regular users.}\\
+
+The protocol uses a spike-and-decay pricing mechanism similar to how it determines the minting and redemption fees. The current conversion price $\tilde{P}_{\text{POLAR/pETH}}$ decays exponentially over time according to
+\begin{equation}
+\label{eq:decay}
+ \tilde{P}_{\text{POLAR/pETH}}(t_i) = \tilde{P}_{\text{POLAR/pETH}}(t_{i-1}) \eta^{\Delta t}
+\end{equation}
+
+where $\eta < 1$ is a decay factor applied in every time step $\Delta t$, set through a half-life. Stewardship can set the half-life between $60$ and $6{,}000$ hours.\\
+
+For a conversion of \(\Delta Q_T\) pETH, the contract first applies time decay to get the current
+auction price \(P_{\mathrm{auc}}^{-}\). It uses that price to estimate how much POLAR the
+submitted pETH would buy.
+\begin{equation}
+    \Delta Q_{\mathrm{POLAR}} = \frac{\Delta Q_T}{P_{\mathrm{auc}}^{-}}.
+\end{equation}
+
+The contract then uses the estimate to calculate the higher auction price
+\begin{equation}
+    \label{eq:spike}
+    P_{\mathrm{auc}}^{+} = P_{\mathrm{auc}}^{-}
+      \left(1 + \theta \frac{\Delta Q_{\mathrm{POLAR}}}{Q_{\mathrm{POLAR}}}\right),
+\end{equation}
+
+where \(Q_{\mathrm{POLAR}}\) is the current POLAR supply and \(\theta\) is a spike sensitivity
+parameter that stewardship can set between \(100\) and \(10{,}000\). The actual amount minted
+is \(\Delta Q_T / P_{\mathrm{auc}}^{+}\), using the higher price for the full conversion.
+
+Determining the spike as a function of the POLAR supply increase rather than the fraction of pETH burned facilitates inflation control, throttling issuance and preventing excessive inflation spirals when the auction price drops. Under competitive arbitrage with small conversions the POLAR supply grows at a rate of $i = \ln 2 / (\theta\, t_{1/2})$, where $t_{1/2}$ is the half-life (Appendix~\ref{app:inflation_pinning}). Larger conversions mint less than this. For example, $\theta = 1{,}200$ with a 5-day half-life gives about $4.2\%$ a year. The stewardship ranges above allow about $0.01\%$ to $101\%$ a year.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.75\linewidth]{06_floor_burn.png}
+  \caption{Floor burn mechanism permanently burns $\Delta Q_B$ pETH from the supply and releases $\Delta R$ from the reserve.}
+  \label{fig:floor_burn}
+\end{figure}
+
+\subsubsection{pETH burning and ETH release}
+\label{conversion_gains}
+Upon conversion, the \(\Delta Q_T\) pETH goes to the FeeRouter, which burns it. The burn permanently reduces the available supply $Q_A$ and increases the floor supply $Q_B$ accordingly:
+\begin{align}
+    Q_A' &= Q_A - \Delta Q_T \\
+    Q_B' &= Q_B + \Delta Q_T
+\end{align}
+
+The burn step keeps $Q_T$ intact, so on its own it changes neither the bonding curve price function $\alpha Q_T^{\beta}$ nor the collateralization metric \(\phi_{cd}\). The FeeRouter's rebuy in the same call normally raises $Q_T$ and the spot price, and returns the released ETH to the curve. The reserve after the burn step alone is
+\begin{equation}
+    R = \frac{\alpha}{\beta + 1} \left[Q_T^{\beta + 1} - (Q_B)^{\beta + 1} \right]
+\end{equation}
+
+as the ETH below the floor, including the initial yield reserve, corresponds to the integral over that part of the curve:
+\begin{equation}
+    R_{\text{released}} = \frac{\alpha}{\beta + 1} (Q_B)^{\beta + 1}
+\end{equation}
+
+For each conversion, the incremental released ETH is
+
+\begin{equation}
+    \Delta R = \frac{\alpha}{\beta + 1} \left[ (Q_B + \Delta Q_T)^{\beta + 1} - (Q_B)^{\beta + 1} \right]
+\end{equation}
+
+This \(\Delta R\) is withdrawn from the bonding-curve reserve and routed through the burn--rebuy chain, which distributes the resulting pETH to whitelisted recipients.
+
+\subsubsection{Rising pETH price floor}
+The pETH burning creates a price floor: if all outstanding $Q_A$ pETH were sold back to the bonding curve, the final price would be:
+\begin{equation}
+   P_{\mathrm{floor}} \;=\; \alpha\,Q_B^{\beta} \;=\; \alpha\,(b\,Q_T)^{\beta}
+\end{equation}
+
+We can thus express the price floor as a fraction of the current pETH price:
+\begin{equation}
+    r_f \equiv \frac{P_{\mathrm{floor}}}{P_{\text{pETH/ETH}}} = \frac{\alpha\,(b\,Q_T)^{\beta}}{\alpha\,(Q_T)^{\beta}} = b^{\beta}
+\end{equation}
+
+Under competitive arbitrage the POLAR supply grows at rate $i = -\ln\eta/\theta$, so conversions burn pETH worth $\mu\, i$ of the pETH market cap per unit of time, where $\mu = M_{\mathrm{POLAR}}/M_{\mathrm{pETH}}$. About a fraction $r_f$ of that returns as rewards. If all rewards go to CDPs, and CDP collateral is a fraction $\lambda$ of available pETH, the average reward rate on CDP collateral from conversions is
+\begin{align}
+    r_{\rm pETH} = -\frac{r_f\,\mu}{\lambda}\,\frac{\ln \eta}{\theta}.
+\end{align}
+Within a CDP system these rewards are shared in proportion to debt, not collateral.
+
+Since burns are strictly one-way, $P_{\mathrm{floor}}$ can only ever increase but never decrease. This dynamic not only enhances system safety by limiting the lowest possible pETH price and thus $\phi_{cd}$ (valued in ETH), but also limits the maximum downside for pETH holders.
+
+\section{Stewardship}
+\label{sec:stewardship}
+
+Polaris is built on an immutable monetary core. The bonding curve, CDP system, Earn
+Pool, mint/redeem mechanics, liquidations, and the Defensive- and Recovery-Mode rules are non-upgradeable and
+not pausable. Around that core, a defined set of parameters, fee recipients and oracle choices can be set by
+sPOLAR holders. We call this \emph{stewardship}: authority limited to a fixed list of powers,
+never extending to replacing the core contracts.
+
+\subsection{Stewardship Philosophy}
+\label{sec:stewardship_philosophy}
+
+Three principles structure the design:
+\begin{enumerate}
+    \item \textbf{Immutable core.} The bonding-curve invariants, CDP and Earn Pool
+    logic, redemption mechanics, burn and rebuy cycle, and Defensive- and Recovery-Mode rules are
+    deployed without upgradeable proxies. They cannot be paused or seized.
+    \item \textbf{Limited and slow.} Stewardship acts only through a vote lasting at least one week,
+    and most parameters can only move within fixed ranges. Within those ranges it keeps broad economic
+    discretion, so parameter changes need economic review.
+    \item \textbf{Separation of concerns.} Stewardship governs protocol parameters and
+    fee recipients. Treasury management of off-core assets is handled by a separate
+    entity with no authority over the protocol core.
+\end{enumerate}
+
+\subsection{Scope of Stewardship}
+\label{sec:stewardship_scope}
+
+Stewardship's authority falls into four categories. Anything not in these categories is
+either immutable or governed automatically by onchain rules.
+
+\paragraph{1. Fee recipients.}
+Stewardship admits and removes FeeRouter recipients and sets each one's minimum TVL and
+multiplier. Adding a recipient does not fix its revenue: its share follows from the TVL it
+reports. Stewardship also sets the weights on each pAsset's primary
+interest router directly, and those weights do determine the split, subject to the minimum
+shares for the Earn Pool and sPOLAR. Stewardship cannot bypass the burn and rebuy
+steps on pETH-denominated revenue.
+
+\paragraph{2. Parameter adjustment.}
+Stewardship may tune the following, each within a range fixed in the contracts. The example
+parameter table (Appendix~\ref{app:notation}) gives the main ranges.
+\begin{itemize}
+    \item FeeRouter recipients' minimum TVL and multiplier.
+    \item Primary interest router weights, with the Earn Pool at $25\%$ or more and sPOLAR at $20\%$ or more.
+    \item The sensitivity of the primary rate. The primary rate's own bounds are fixed.
+    \item The shape of the secondary interest curve.
+    \item The conversion auction's half-life and spike sensitivity.
+    \item The floor, spike and half-life of the mint and redemption fees.
+    \item Bonding-curve swap fees. The fee charged can never exceed a fixed maximum.
+    \item The floor-loan fee curve, which must reach a $100\%$ fee at or below full utilization.
+    \item The liquidation compensation for new CDPs.
+    \item The PSM feed's allowed deviation, up to a maximum fixed at deployment.
+\end{itemize}
+A proposal that would move a parameter outside its range cannot be executed.
+
+\paragraph{3. Yield-stream eligibility.}
+Deploying a new pAsset CDP system (e.g.\ EURp, CHFp, future denominations) needs no stewardship
+action: each instance is independent, shares the
+pETH bonding-curve reserve as collateral, and deploys its own CDP, Earn
+Pool, PSM, and router contracts. What stewardship decides is whether such a market,
+or any other product built on pETH, is admitted as a FeeRouter recipient and thereby
+earns a share of pETH rewards. Admission is an eligibility decision, not a
+permission to launch.
+
+\paragraph{4. Oracle management.}
+Stewardship proposes and cancels timelocked feed replacements on each Medianiser, sets the PSM
+feed's allowed deviation, and can remove the PSM feed. Replacements follow the timelock rules
+in Section~\ref{sec:oracle}. There is no manual price override.
+
+\subsection{sPOLAR and Stewardship Power}
+\label{sec:stewardship_vepolar}
+
+POLAR holders participate in stewardship by staking POLAR as sPOLAR. The voting power available at time $t$ is the linearly decaying
+quantity $v(t)$ of Eq.~\eqref{eq:vepolar_voting_power}. A stake votes only once its holder delegates it, to themselves or to another address.
+
+Stewardship is a DAO in which sPOLAR holders vote on proposals. Creating a proposal requires a
+minimum voting power. Voting lasts at least one week and cannot end early, and a proposal passes if yes votes exceed no
+votes and participation reaches a quorum of total voting power (Appendix~\ref{app:notation} gives
+example values). These rules are fixed when the system is deployed, and no vote can change them.
+They apply to every scope item above. The Medianiser's oracle timelock comes on top of the vote.
+
+\subsection{Treasury}
+\label{sec:treasury}
+
+A separate treasury entity holds protocol-related off-core assets such as
+operational reserves and grant budgets. Its scope is restricted to those off-core
+assets: the treasury has no authority over the protocol core, cannot alter user
+balances, and has no special permissions over system parameters. It has no privileged fee stream and earns protocol
+revenue only by staking POLAR as sPOLAR under the same rules as other holders. POLAR it stakes votes like any other holder's. The internal governance of the treasury
+is determined separately from stewardship and is intentionally out of scope for this
+document.
+
+\subsection{Out of Scope}
+\label{sec:stewardship_out_of_scope}
+
+The following are not part of stewardship's authority:
+\begin{itemize}
+    \item Core monetary logic (bonding curve, CDP accounting, liquidation, redemption,
+    Defensive- and Recovery-Mode rules).
+    \item How the routers calculate distributions (the code, not the recipients or weights).
+    \item Reserve metrics and solvency thresholds.
+    \item Any operation that pauses the protocol, freezes user actions, or
+    confiscates or re-routes user funds.
+\end{itemize}
+Stewardship has no function that can replace the core contracts. Its oracle powers are the main exception to
+this picture: a malicious feed approved by vote could still disrupt or misprice operations (see Section~\ref{sec:stewardship_scope}).
+
+\section{Risks and Considerations}
+
+Polaris inherits the standard risk surface of permissionless onchain finance and introduces new mechanisms whose behavior depends on system-wide activity and participant
+maintenance. This section separates implementation and infrastructure risks from economic
+and mechanism-design risks that remain even if the contracts behave as specified.
+
+\subsection{Implementation and Infrastructure Risks}
+
+\paragraph{Smart contract risk:}
+Polaris is implemented as a set of immutable, composable smart contracts. Any software defect,
+integration error, or unexpected edge case can lead to loss of funds, incorrect accounting, or
+irreversible states. While audits, formal verification, and bug bounty programs reduce this risk,
+they cannot eliminate it. Users should treat smart contract risk as existential: in adversarial
+conditions, failures can be total.
+
+\paragraph{Oracle risk:}
+The protocol requires an ETH/USD reference price for collateral valuation, liquidation triggers,
+and reserve health metrics. Faulty oracle updates (stale data, manipulation, downtime, or
+implementation mistakes) can induce incorrect liquidations, block intended actions, or trigger (or
+fail to trigger) Defensive- or Recovery-Mode behavior at the wrong time. Direct mints and redemptions trade at the
+oracle value, so a delayed oracle update can open an arbitrage against the CDPs. Fees and the PSM feed reduce this, but
+do not remove it. If fewer than three feeds are valid, the protection of a median is lost. Polaris reduces oracle surface area by
+deriving the pETH/ETH price endogenously from the bonding curve and minimizing reliance on
+external feeds; nevertheless, any external oracle dependency remains a critical risk.
+
+\paragraph{Network and execution risk:}
+Protocol safety assumptions depend on reliable transaction inclusion and execution. Networks can
+experience congestion, reorgs, censorship, or extreme gas spikes. These conditions may delay
+liquidations, redemptions, or rebalancing actions precisely when they are most needed, and can
+increase losses due to execution latency.
+
+\paragraph{Bridge and multi-chain risk (if applicable):}
+If \(\mathrm{USDp}\), \(\mathrm{pETH}\), or \(\mathrm{POLAR}\) are bridged to other networks,
+bridge security becomes part of the protocol’s effective risk envelope. Bridge failures can lead
+to unbacked representations, fragmented liquidity, pricing dislocations, or loss of user funds.
+Cross-chain deployments should be treated as separate risk domains whose security is bounded by
+the weakest bridge or message layer used.
+
+\paragraph{Stewardship risk:}
+Stewardship is a trusted role within its powers. A compromised or careless vote can set harmful values
+within the onchain ranges, direct up to 55\% of a pAsset's primary interest and most pETH rewards to other
+recipients, or install a poor oracle. A malicious feed could force or block liquidations, block operations that read the price, and
+extract value through the PSM. An inactive stewardship may not replace a failed oracle. FeeRouter recipients report their own TVL,
+so an approved recipient's report can be wrong. The minimum TVL, the multiplier and a fixed cap apply, and stewardship can remove the recipient.
+
+\subsection{Economic and Mechanism Risks}
+
+\paragraph{Collateral and liquidation-path risk:}
+Polaris collateral risk is concentrated in ETH and ETH-correlated dynamics (via \(\mathrm{pETH}\)).
+CDPs are exposed to liquidation risk when ETH declines or when adverse \(\mathrm{pETH}\) pricing
+dynamics reduce collateral ratios. Polaris relies on two liquidation paths:
+\begin{itemize}
+    \item \textbf{Earn Pool liquidations} burn \(\mathrm{USDp}\) against failing CDPs and
+    transfer \(\mathrm{pETH}\) to depositors, improving aggregate solvency by reducing system debt.
+    \item \textbf{Redistributions} allocate remaining debt and collateral across surviving CDPs
+    when the Earn Pool is insufficient. This preserves accounting continuity but does not
+    inherently improve the aggregate collateral ratio and can pull further CDPs below the minimum
+    collateral ratio. The redistribution margin limits this but does not rule it out.
+\end{itemize}
+Both mechanisms have precedents in live CDP systems and have worked reliably in practice so far, though outcomes still depend on market conditions and the level of pool participation during stress events.
+
+\paragraph{How redemptions affect borrowers:}
+\(\mathrm{USDp}\) can be redeemed against system collateral through deterministic redemption paths.
+Redemptions are a core peg mechanism, but they impose a system-wide externality on CDP borrowers:
+redemptions reduce debt and withdraw collateral in proportion to each CDP's collateral. In periods of sustained
+redemption pressure, passive or under-maintained CDPs may experience accelerated deleveraging.
+
+\paragraph{Direct minting against CDPs:}
+Polaris allows \(\mathrm{USDp}\) to be minted directly into circulation against the CDP system.
+This mechanism protects against upward depegs and enables scalability: when demand rises and
+\(\mathrm{USDp}\) trades above peg, supply can expand onchain without waiting for new borrowers or
+external liquidity. Minted \(\mathrm{USDp}\) is issued at oracle value, and the corresponding debt and collateral are
+distributed across CDPs in proportion to their collateral. The mint fee stays with those CDPs as
+extra collateral relative to the new debt. Minting also lowers the primary interest rate, which reduces
+the cost of carrying that debt. The trade-off is that the new debt can push
+marginal CDPs below the minimum collateral ratio, so positions need active management to keep collateral ratios where the borrower
+wants them as system debt grows.\\
+
+During sustained growth in debt from direct mints, some borrowers may need flash loans
+to repay debt and close their positions. If many borrowers close at once and sell
+\(\mathrm{pETH}\), the \(\mathrm{pETH/ETH}\) price can fall. Polaris uses a low
+bonding-curve exponent \(\beta\) to limit the price impact per unit sold.\footnote{This
+analysis assumes the protocol is not large enough for its activity to materially move the
+external \(\mathrm{ETH/USD}\) market price; i.e.\ \(\mathrm{ETH/USD}\) is treated as exogenous and
+the protocol’s feedback loops operate primarily through \(\mathrm{pETH/ETH}\) and internal
+accounting. At sufficient scale, market-impact effects would need to be modeled explicitly.}
+
+\paragraph{Activity and yield risk:}
+A meaningful share of protocol yield is endogenous to system activity (bonding curve volume, conversions). If usage is low, fee generation and conversion throughput
+may be insufficient to produce attractive yield. This scenario is primarily a growth and value
+accrual risk rather than a direct solvency risk: \(\mathrm{pETH}\) remains supported by its
+deterministic floor mechanism, and \(\mathrm{USDp}\) peg mechanisms (minting and redemption) remain
+available, but \(\mathrm{POLAR}\) valuation and incentive efficacy may underperform due to limited
+value accrual.
+
+\paragraph{Shared-reserve risk:}
+All pAsset systems share one bonding-curve reserve, and each has its own debt accounting and mode thresholds. A severe
+fall in the reserve therefore affects every system's backing, even when the cause lies in one of them. Floor Loans also move
+ETH out of the curve, although a loan's debt never exceeds the floor value of its collateral.
+
+These risks are not exhaustive. Polaris is designed to keep core behaviors rule-based and to make
+solvency state explicit onchain, but no onchain monetary system can eliminate tail risks under
+adversarial execution, oracle failures, or extreme market moves.
+
+\section{Summary and Conclusion}
+
+Polaris is an ETH-native protocol that converts onchain activity into
+scalable, counterparty-free yield. The bonding curve provides liquidity for pETH,
+which serves as collateral for pAssets. Burning pETH collected in fees raises its
+floor price before the resulting rewards are distributed. Approved DeFi integrations
+can receive a share of protocol rewards. The protocol's core, such as the bonding curve, CDPs, Earn
+Pools, and Defensive- and Recovery-Mode rules, is immutable.\\
+
+The core novelties of the design are:
+
+\begin{itemize}
+    \item \textbf{ETH-native reserve with monotonically rising floor:}
+    A power-law bonding curve mints pETH against ETH and prices it
+    continuously; cumulative swap-fee burns lift a monotonically rising
+    floor price. pETH is therefore an ETH-correlated reserve asset whose
+    value scales with adoption: a yield-bearing alternative to
+    conventional liquid staking, with bounded downside and instant
+    redemption against the curve.
+
+    \item \textbf{Open architecture for pAssets and negative-interest pegs:}
+    The CDP framework is instantiated per pAsset, with USDp and GOLDp
+    deployed at launch and the design ready to support further pAssets including
+    CHFp and EURp. Because bonding-curve fees can be routed to pAsset
+    borrowers as rewards, the protocol can sustain pegs whose underlying
+    market forces demand a negative interest rate: a structural property no
+    existing stablecoin architecture offers, and one that makes hard-asset
+    pegs viable without external subsidy.
+
+    \item \textbf{DeFi integrations and products built on pETH:}
+    Approved integrations holding pETH or USDp can receive a share of
+    protocol rewards. The splitter and Floor Loans also build on pETH.
+
+    \item \textbf{Direct minting and redemption with rule-based stability:}
+    pAssets are minted and redeemed directly via the PSM in addition to
+    CDP borrowing, keeping peg arbitrage fully onchain. Liquidations are
+    pre-funded by per-pAsset Earn Pools; objective per-pAsset Defensive
+    and Recovery Modes with pro-rata redemptions handle tail-risk scenarios
+    without disrupting bonding-curve swaps.
+
+    \item \textbf{Bounded stewardship and immutable core:}
+    Additional POLAR is minted only through one-way pETH conversions, without
+    emissions or gauges, and confers stewardship via sPOLAR over a
+    limited set of parameters, each within fixed ranges. The protocol's core
+    contracts are immutable; stewards cannot alter the bonding curve's price formula,
+    drain reserves, or override liquidations. Their main indirect power is
+    the choice of oracle feeds.
+\end{itemize}
+
+Together, these elements define a protocol in which robustness improves
+with scale: more activity grows reserves and yields rather than diluting
+them, additional pAssets and DeFi products plug into the same core
+machinery, and long-term aligned sPOLAR stakers can adjust only the
+small set of parameters required to keep the system safe,
+capital-efficient, and credibly decentralized.
+
+\clearpage
+\appendix
+
+\section{Notation}
+\label{app:notation}
+
+\subsection*{Assets and supplies}
+\begin{itemize}
+  \item \(\mathrm{ETH}\): reserve asset.
+  \item \(\mathrm{USDp}\): the stablecoin.
+  \item \(\mathrm{pETH}\) : endogenous collateral token.
+  \item \(\mathrm{POLAR}\) : stewardship / revenue-sharing token.
+  \item \(Q_T\): total virtual \(\mathrm{pETH}\) supply on the curve.
+  \item \(Q_A\): available (circulating) \(\mathrm{pETH}\) supply.
+  \item \(Q_B\): floor supply: the initial value set by the bootstrap plus all \(\mathrm{pETH}\) burned since.
+  \item \(Q_T = Q_A + Q_B\): the position on the curve.
+  \item \(C_T\): collateralized \(\mathrm{pETH}\) (sum of all CDP collateral across all CDP systems).
+  \item \(C\): collateral of one CDP system.
+  \item \(Q_{\mathrm{float}} \equiv Q_T - C_T - Q_B\): non-collateralized \(\mathrm{pETH}\) in
+  circulation (``float''), as defined in Section~\ref{sec:reserve_model}. The quantity \(Q_T - C_T\) that
+  appears as an integration bound in Appendix~\ref{app:alt_reserves} is the \emph{curve coordinate}
+  of the float/collateral boundary, i.e.\ \(Q_B + Q_{\mathrm{float}}\).
+  \item \(Q_S\): total debt of the \(\mathrm{USDp}\) market, including accrued primary
+  interest that has yet to be minted as \(\mathrm{USDp}\).
+  \item \(Q_S^{\mathrm{SP}}\): \(\mathrm{USDp}\) deposited in the Earn Pool.
+
+  \item \(Q_A'\), \(Q_B'\), \(C_T'\), \(Q_S'\): post-transition values (e.g., after conversions or hypothetically draining the Earn Pool).
+  \item \(Q_{\mathrm{POLAR}}\): outstanding \(\mathrm{POLAR}\) supply.
+\end{itemize}
+
+\subsection*{Prices}
+\begin{itemize}
+  \item \(P_{\mathrm{pETH/ETH}}\): bonding curve price of \(\mathrm{pETH}\) in ETH.
+  \item \(P_{\mathrm{ETH/USD}}\): ETH/USD price.
+  \item \(P_{\mathrm{pETH/USD}}\): bonding curve price of \(\mathrm{pETH}\) in USD.
+  \item \(P_{\mathrm{floor}}\): \(\mathrm{pETH}\) price floor.
+  \item \(P_{\mathrm{POLAR/pETH}}\): market price of \(\mathrm{POLAR}\) in \(\mathrm{pETH}\).
+  \item \(\tilde P_{\mathrm{POLAR/pETH}}\): offered conversion price (protocol’s auction/decay price).
+\end{itemize}
+
+\subsection*{Reserves}
+\begin{itemize}
+  \item \(R\): ETH reserve on the active band \([Q_B,Q_T]\), counting ETH held by the curve and ETH on floor loans.
+  \item \(R^\ast\): effective reserve backing collateralized \(\mathrm{pETH}\).
+  \item \(\underline{R}^\ast\) (``reduced'' effective reserve): \(R^\ast\) evaluated after a hypothetical full depletion of the Earn Pool.
+\end{itemize}
+
+\subsection*{Health metrics and thresholds}
+\begin{itemize}
+  \item \(\phi_{cd}\): collateral-to-debt ratio (aggregate CDP health).
+  \item \(\phi_{rd}\): reserve-to-debt ratio of one CDP system, based on its share of the active bonding-curve reserve.
+  \item \(\phi_{dr}\): debt-to-reserve ratio (inverse of \(\phi_{rd}\)).
+  \item \(\rho_L\): minimum collateral ratio (MCR), below which a CDP can be liquidated.
+  \item \(\rho_{\mathrm{SP}} > 1\): one plus the Earn Pool liquidation penalty.
+  \item \(\rho_{\mathrm{dm}}\): Defensive-Mode trigger threshold on \(\phi_{rd}\); above \(\rho_L\) by contract.
+\end{itemize}
+
+\subsection*{Minting, redemption, and fees}
+\begin{itemize}
+  \item \(f_{\min}\): mint or redemption fee floor.
+  \item \(b(t)\): base fee-rate component (decays over time; spikes on activity).
+  \item \(\delta \in (0,1)\): exponential decay factor for \(b(t)\) (sets the half-life).
+  \item \(\kappa\): spike sensitivity for \(b(t)\) on mint/redemptions.
+  \item \(s, f_{\mathrm{BC}}\): bonding-curve swap-fee spike and resulting fee.
+  \item \(f_{\mathrm{BC,base}}, f_{\mathrm{BC,max}}, \kappa_{\mathrm{BC}}, \delta_{\mathrm{BC}}\): bonding-curve swap-fee base, maximum, spike sensitivity and per-minute decay factor.
+  \item \(f_{\mathrm{RL}} \in [0,1]\): floor-loan performance fee, as a fraction of floor
+  growth; depends on utilization \(u\) (Section~\ref{sec:eth_loans}).
+  \item \(\chi\): floor-loan debt at opening as a fraction of floor value (always \(1\)).
+  \item \(\gamma_i, m_i, h_i, h_{\max}\): FeeRouter recipient multiplier, minimum TVL, reported TVL, and the fixed TVL cap.
+  \item \(\pi\): internal premium of \(\mathrm{fpETH}\) over the floor price (Section~\ref{sec:split}).
+\end{itemize}
+
+\subsection*{Interest rates}
+\begin{itemize}
+  \item \(r_{\mathrm{peg}}(t)\): primary ``peg'' rate (split among the recipients on the pAsset's router).
+  \item \(s_{\mathrm{peg}}\ge 0\): peg-rate sensitivity parameter in the update of \(r_{\mathrm{peg}}\).
+  \item \(r_{\mathrm{peg,min}}, r_{\mathrm{peg},\max}\): fixed lower and upper bounds for \(r_{\mathrm{peg}}\).
+
+  \item \(r_{\mathrm{util}}(t)\): secondary (utilization) rate recycled back to CDPs; ramps up as reserves tighten.
+  \item \(\phi_{dr,k}\): kink debt-to-reserve ratio in the utilization schedule.
+  \item \(r_{\min},r_k,r_{\max}\): the rate at zero utilization, at the kink, and at or above full utilization.
+\end{itemize}
+
+\subsection*{Conversion (pETH $\rightarrow$ POLAR)}
+\begin{itemize}
+  \item \(\eta \in (0,1)\): exponential decay factor for \(\tilde P_{\mathrm{POLAR/pETH}}\) (sets auction half-life).
+  \item \(\theta\): spike sensitivity of \(\tilde P_{\mathrm{POLAR/pETH}}\) to POLAR minting \(\Delta Q_{\mathrm{POLAR}}/Q_{\mathrm{POLAR}}\) on each conversion.
+  \item \(t_{1/2}\): half-life of the conversion auction.
+  \item \(i\): POLAR supply growth rate under competitive arbitrage.
+\end{itemize}
+
+\subsubsection*{Additional conversion-auction parameters (Appendix)}
+\begin{itemize}
+  \item \(\nu>0\): continuous-time decay rate of the conversion auction (so that \(\eta^{\Delta t}=e^{-\nu \Delta t}\)).
+
+\end{itemize}
+
+\subsection*{Growth, floors, and market caps}
+\begin{itemize}
+  \item \(M_{\mathrm{pETH}}\): \(\mathrm{pETH}\) market cap, \((1-b)\alpha Q_T^{\beta+1}\) in ETH.
+  \item \(M_{\mathrm{POLAR}}\): \(\mathrm{POLAR}\) market cap.
+  \item \(\mu\): market-cap ratio between \(M_\mathrm{POLAR}\) and \(M_{\mathrm{pETH}}\).
+  \item \(b = Q_B/Q_T\): the floor supply as a fraction of the position on the curve (distinct from the base rate \(b(t)\)).
+  \item \(\lambda\): \(C_T\) as a fraction of \(Q_A\).
+  \item \(r_f \equiv P_{\mathrm{floor}} / P_{\mathrm{pETH/ETH}} \in (0, 1]\): price-floor ratio.
+  \item \(V_{\mathrm{fpETH}} = P_{\mathrm{floor}}\): intrinsic value of fpETH (the floor leg of the pETH split).
+  \item \(V_{\mathrm{vpETH}} = P_{\mathrm{pETH/ETH}} - P_{\mathrm{floor}}\): intrinsic value of vpETH (the residual leg).
+  \item \(\mathcal{L} = 1/(1 - r_f)\): vpETH leverage at constant \(P_{\mathrm{floor}}\).
+
+\end{itemize}
+
+\subsection*{Example parameter values}
+
+The table below collects example values for the system's parameters. They illustrate how the system works and are not necessarily the values used at deployment. The exponent \(\beta\) and the way \(\alpha\) is set are part of the design. Stewardship can change many of these values within fixed ranges (Section~\ref{sec:stewardship_scope}); where a range is shown, it is given in parentheses. These values may still change before launch, and after launch stewardship can adjust many of them. The values in effect at any time are the ones stored in the deployed smart contracts. Where this paper and the contracts differ, the contracts apply.
+
+\begin{center}
+\footnotesize
+\begin{tabular}{@{} l l l @{}}
+\hline
+\textbf{Parameter} & \textbf{Symbol} & \textbf{Example value} \\
+\hline
+Bonding-curve exponent          & \(\beta\)                       & \(0.15\) \\
+Bonding-curve scale             & \(\alpha\)                      & set by the bootstrap \\
+Swap fee, base                  & \(f_{\mathrm{BC,base}}\)        & \(0.05\%\) \\
+Swap fee, maximum               & \(f_{\mathrm{BC,max}}\)         & \(1\%\) \\
+Swap-fee spike sensitivity      & \(\kappa_{\mathrm{BC}}\)        & \(0.1\) \\
+Swap-fee decay, per minute      & \(\delta_{\mathrm{BC}}\)        & \(0.9986\) (8-hour half-life) \\
+Burn cap per block              & ---                             & \(0.2\%\) of floor supply \\
+Reward period                   & \(T_{\mathrm{rw}}\)             & 16 weeks \\
+Mint/redeem fee floor           & \(f_{\min}\)                    & \(0.3\%\) (\(0.01\%\) to \(10\%\)) \\
+Mint/redeem fee half-life       & ---                             & 2 hours (10 minutes to 24 hours) \\
+Mint/redeem spike sensitivity   & \(\kappa\)                      & \(1\) (\(0.1\) to \(10\)) \\
+Maximum mint/redeem base rate   & ---                             & \(50\%\) \\
+Liquidation threshold (MCR)     & \(\rho_L\)                      & \(115\%\) \\
+Ratio for new debt or withdrawal & ---                             & \(120\%\) \\
+Defensive-Mode trigger          & \(\rho_{\mathrm{dm}}\)          & \(120\%\) \\
+Redistribution minimum ratio    & ---                             & \(140\%\) \\
+Earn Pool liquidation penalty   & \(\rho_{\mathrm{SP}} - 1\)      & \(5\%\) \\
+Redistribution penalty          & ---                             & \(15\%\) \\
+Earn Pool early-claim fee       & ---                             & \(10\%\) within 1 minute \\
+Floor-loan performance fee    & \(f_{\mathrm{RL}}(u)\)          & \(0.5\%\), \(10\%\) at \(u{=}25\%\), \(100\%\) at \(u{=}75\%\) \\
+Floor-loan borrowing fee      & ---                             & \(0.05\%\) \\
+Floor-loan debt at opening    & \(\chi\)                        & \(100\%\) of floor value \\
+Primary rate (USDp, initial)    & \(r_{\mathrm{peg}}^{(\mathrm{USDp})}\)   & \(8\%\) \\
+Primary rate (GOLDp, initial)   & \(r_{\mathrm{peg}}^{(\mathrm{GOLDp})}\)  & \(5\%\) \\
+Primary rate sensitivity        & \(s_{\mathrm{peg}}\)            & \(0.2\) (\(0\) to \(10\)) \\
+Primary rate bounds             & \([r_{\mathrm{peg,min}},r_{\mathrm{peg,max}}]\) & \([0\%,\,250\%]\) \\
+Secondary rate kink             & \(\phi_{dr,k}\)                 & \(0.75\) (\(0.4\) to \(0.8\)) \\
+Secondary rate bounds           & \([r_{\min},r_{\max}]\)         & \([0\%,\,100\%]\) (\(r_{\min} \le 5\%\), \(r_{\max} \le 250\%\)) \\
+Secondary rate at kink          & \(r_k\)                         & \(2\%\) (up to \(100\%\)) \\
+Earn Pool interest share        & ---                             & \(80\%\) (minimum \(25\%\)) \\
+sPOLAR interest share          & ---                             & \(20\%\) (minimum \(20\%\)) \\
+FeeRouter minimum TVL           & \(m_i\)                         & (up to \(1{,}000{,}000\) pETH) \\
+FeeRouter multiplier            & \(\gamma_i\)                    & (above \(0.5\), up to \(10\)) \\
+PSM feed deviation              & ---                             & \(1\%\) (maximum fixed at deployment, e.g.\ \(5\%\)) \\
+POLAR initial supply            & \(Q_{\mathrm{POLAR}}(t_0)\)     & \(100{,}000{,}000\) \\
+Conversion-auction half-life    & \(t_{1/2}\)                     & 5 days (60 to 6{,}000 hours) \\
+Conversion-auction spike        & \(\theta\)                      & \(1{,}200\) (\(100\) to \(10{,}000\)) \\
+Maximum staking duration        & \(T_{\max}\)                    & about 4 years \\
+Proposal threshold              & ---                             & \(10{,}000\) voting power \\
+Voting period                   & ---                             & at least 1 week \\
+Quorum                          & ---                             & \(4\%\) of total voting power \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Alternative Reserve Definitions}
+\label{app:alt_reserves}
+
+This appendix summarizes alternative reserve definitions that focus on different reserve slices
+for stress testing. They are analytical tools. The contracts use only the reserve-to-debt ratio of Section~\ref{sec:reserve_metrics}.
+
+\subsection*{Active bonding-curve reserve (baseline)}
+Let \(Q_T\) be the right-edge curve coordinate and \(Q_B\) the floor supply.
+The active bonding-curve reserve is the band area:
+\begin{align}
+R
+&= \int_{Q_B}^{Q_T}\alpha x^\beta \, dx
+= \frac{\alpha}{\beta+1}\left(Q_T^{\beta+1}-Q_B^{\beta+1}\right).
+\end{align}
+This appendix treats all CDP collateral \(C_T\) as one system. Define the base reserve ratios, where \(Q_A = Q_T - Q_B\) is the circulating supply:
+\begin{align}
+\phi_{rd} &\equiv \frac{R\,C_T}{Q_A}\cdot\frac{P_{\text{ETH/USD}}}{Q_S},\\[4pt]
+\phi_{dr} &\equiv \phi_{rd}^{-1}.
+\end{align}
+
+\subsection*{Effective reserve backing collateralized pETH}
+Let \(C_T\) denote total pETH collateral locked across all CDPs. The \emph{effective reserve}
+\(R^\ast\) is the ETH reserve corresponding to the curve band associated with the collateralized
+portion \(C_T\), treating the non-collateralized supply as the lower bound. The boundary sits at
+the curve coordinate \(Q_B + Q_{\mathrm{float}} = Q_T - C_T\), which is well defined whenever the
+float sits above the burned baseline (\(Q_T - C_T \ge Q_B\)):
+\begin{align}
+R^{\ast}
+&= \int_{Q_T - C_T}^{Q_T}\alpha x^\beta \, dx \\
+&= \frac{\alpha}{\beta+1}\left(Q_T^{\beta+1} - (Q_T - C_T)^{\beta+1}\right).
+\end{align}
+
+\subsection*{Reduced effective reserve after Earn Pool depletion}
+Let \(Q_S\) denote the total debt of the USDp market, and \(Q_S^{\text{SP}}\) the amount of USDp
+deposited in the Earn Pool. Consider the hypothetical post-depletion state:
+\begin{align}
+Q_T' &= Q_T, \\
+C_T' &= C_T - \rho_{\text{SP}}\frac{Q_S^{\text{SP}}}{P_{\text{pETH/USD}}}
+= C_T - \rho_{\text{SP}}\frac{Q_S^{\text{SP}}}{\alpha Q_T^{\beta}P_{\text{ETH/USD}}},\\
+Q_{\partial}' &= Q_T' - C_T'
+= Q_T - C_T + \rho_{\text{SP}}\frac{Q_S^{\text{SP}}}{\alpha Q_T^{\beta}P_{\text{ETH/USD}}},
+\end{align}
+where \(Q_{\partial}'\) is the point on the curve where the float ends and collateral begins after the Earn Pool is depleted.
+
+Define the \emph{reduced effective reserve} \(\underline{R}^{\ast}\) as the effective reserve
+evaluated at this post-depletion state:
+\begin{align}
+\underline{R}^{\ast}
+&= \int_{Q_{\partial}'}^{Q_T'}\alpha x^\beta \, dx \\
+&= \frac{\alpha}{\beta+1}\left(Q_T^{\beta+1} -
+\left(Q_T - C_T + \rho_{\text{SP}}\frac{Q_S^{\text{SP}}}{\alpha Q_T^{\beta}P_{\text{ETH/USD}}}\right)^{\beta+1}\right).
+\end{align}
+
+\subsection*{Reserve-to-debt ratios using alternative reserves}
+Using these reserve slices, define the corresponding backing ratios as:
+\begin{align}
+\phi_{r^{\!*}\!d}
+&\equiv \frac{R^{\ast} P_{\text{ETH/USD}}}{Q_S},\\[4pt]
+\phi_{\underline{r^{\!*}\!d}}
+&\equiv \frac{\underline{R}^{\ast} P_{\text{ETH/USD}}}{Q_S - Q_S^{\text{SP}}}.
+\end{align}
+
+\section{pETH \texorpdfstring{$\rightarrow$}{->} POLAR Conversion Dynamics}
+\label{app:conversion_dynamics}
+
+This appendix summarizes the conversion-auction dynamics that determine (i) the implied POLAR
+issuance (inflation) rate under competitive arbitrage and (ii) the ETH released from the bonding-curve
+reserve due to baseline (floor) growth during conversions. Notation follows Appendix~\ref{app:notation}.
+We use the shorthand \(Q_B\) for the floor supply coordinate.
+
+\subsection{Bonding-Curve Identities}
+
+\paragraph{Marginal price (ETH per pETH).}
+At curve coordinate \(Q\),
+\[
+P(Q) \equiv P_{\mathrm{pETH/ETH}}(Q) = \alpha\,Q^{\beta},
+\qquad
+\alpha>0.
+\]
+
+\paragraph{Supply coordinates and prices.}
+\[
+Q_T := \text{right-edge curve coordinate},\qquad
+Q_B := \text{burned baseline coordinate}.
+\]
+\[
+P_{\mathrm{floor}} := P(Q_B)=\alpha Q_B^\beta,
+\qquad
+P_{\mathrm{edge}} := P(Q_T)=\alpha Q_T^\beta.
+\]
+Define the floor ratio
+\[
+r_f := \frac{P_{\mathrm{floor}}}{P_{\mathrm{edge}}}
+= \left(\frac{Q_B}{Q_T}\right)^{\beta}\in(0,1].
+\]
+
+\paragraph{Area function and reserve on the active band.}
+Define
+\[
+V(Q)\equiv\int_{0}^{Q}P(x)\,dx
+=\frac{\alpha}{\beta+1}\,Q^{\beta+1}.
+\]
+Then the ETH reserve on the active band \([Q_B,Q_T]\) is
+\[
+R = \int_{Q_B}^{Q_T}P(x)\,dx = V(Q_T)-V(Q_B)
+= \frac{\alpha}{\beta+1}\Bigl(Q_T^{\beta+1}-Q_B^{\beta+1}\Bigr).
+\]
+
+\paragraph{Baseline increment and ETH released.}
+A baseline increase \(Q_B\mapsto Q_B+\Delta B\) releases
+\[
+\Delta R_{\text{base}}(\Delta B)
+=\int_{Q_B}^{Q_B+\Delta B}P(x)\,dx
+=\frac{\alpha}{\beta+1}\left[(Q_B+\Delta B)^{\beta+1}-Q_B^{\beta+1}\right],
+\]
+and updates the floor to \(P_{\text{floor,new}}=\alpha\,(Q_B+\Delta B)^\beta\).
+
+\subsection{Conversion Auction and POLAR Issuance Under Pinning}
+
+\paragraph{Offered conversion price.}
+Let \(P_{\text{auc}}(t)\) denote the offered conversion price in \emph{pETH per POLAR}
+(i.e.\ the amount of pETH burned per 1 POLAR minted). This is the same quantity as
+\(\tilde{P}_{\mathrm{POLAR/pETH}}\) in Section~\ref{sec:conversion_mechanism}.
+
+\paragraph{Continuous-time decay.}
+Between conversions,
+\[
+P_{\text{auc}}(t)=P_{\text{auc}}(0)\,e^{-\nu t},
+\qquad \nu>0.
+\]
+
+\paragraph{Spike rule on conversion.}
+A conversion of \(\Delta Q_T\) pETH spikes the price using the estimate
+\(\Delta Q_{\text{POLAR}} \approx \Delta Q_T / P_{\text{auc}}^{-}\), where \(Q_{\text{POLAR}}\) is the current supply:
+\[
+P_{\text{auc}}^{+}=P_{\text{auc}}^{-}\left(1+\theta\,\frac{\Delta Q_{\text{POLAR}}}{Q_{\text{POLAR}}}\right),
+\qquad \theta>0.
+\]
+The POLAR actually minted is \(\Delta Q_T / P_{\text{auc}}^{+}\), which is less than the estimate. The two coincide for small conversions.
+
+\subsubsection{Competitive pinning implies a steady issuance rate}
+\label{app:inflation_pinning}
+
+Let \(P_{\text{mkt}}\) be the external market price in \emph{pETH per POLAR}. Under competitive
+arbitrage, conversions occur such that the post-conversion offered price pins to market:
+\[
+P_{\text{auc}}^{+}=P_{\text{mkt}}.
+\]
+
+Define the instantaneous POLAR inflation rate
+\[
+i(t)=\frac{1}{Q_{\text{POLAR}}(t)}\frac{dQ_{\text{POLAR}}(t)}{dt}.
+\]
+Under continuous pinning with the decay--spike dynamics above, in the limit of small conversions (and otherwise as an upper bound),
+\[
+\boxed{
+i(t)=\frac{\nu}{\theta}.
+}
+\]
+Intuition: decay decreases \(\ln P_{\text{auc}}\) at rate \(\nu\); issuance increases \(\ln P_{\text{auc}}\) at rate \(\theta i\);
+pinning requires zero net drift. With half-life \(t_{1/2}\), \(\nu = \ln 2 / t_{1/2}\), so \(i = \ln 2/(\theta\, t_{1/2})\).
+
+\subsection{Annualized Outputs: Issuance, Baseline Throughput, and Conversion Gains}
+
+At a snapshot time, take inputs:
+\[
+P_{\text{mkt}},\;Q_{\text{POLAR}},\;(\nu,\theta),\;(Q_B,Q_T),\;(\alpha,\beta).
+\]
+
+\paragraph{Annual POLAR issuance under pinning:}
+With \(i=\nu/\theta\),
+\[
+\Delta Q_{\text{POLAR,yr}} \approx i\,Q_{\text{POLAR}}=\frac{\nu}{\theta}\,Q_{\text{POLAR}}.
+\]
+
+\paragraph{Annual baseline throughput (pETH burned into the baseline):}
+\[
+\Delta Q_{B,\text{yr}}
+\approx
+P_{\text{auc}}\;\Delta Q_{\text{POLAR,yr}}
+=
+P_{\text{auc}}\frac{\nu}{\theta}\,Q_{\text{POLAR}}.
+\]
+
+\paragraph{Annual ETH released by baseline growth (snapshot-hold approximation):}
+\[
+\boxed{
+\Delta R_{\text{rel,yr}}
+=
+V(Q_B+\Delta Q_{B,\text{yr}})-V(Q_B)
+=
+\frac{\alpha}{\beta+1}\left[(Q_B+\Delta Q_{B,\text{yr}})^{\beta+1}-Q_B^{\beta+1}\right].
+}
+\]
+
+\paragraph{Protocol conversion gains:}
+The entire released amount goes to the FeeRouter, which uses it to buy pETH and streams that pETH as
+rewards. The per-block burn cap can delay a burn but does not change these totals:
+\[
+\boxed{
+\Delta R_{\text{gain,yr}} := \Delta R_{\text{rel,yr}}.
+}
+\]
+If \(\text{ETHUSD}\) denotes USD per ETH:
+\[
+\Delta R_{\text{gain,yr,USD}}=\Delta R_{\text{gain,yr}}\cdot \text{ETH/USD}.
+\]
+
+\section{Effect of minting/redemptions}
+
+In this model, Earn Pool deposits remain a constant share of USDp market debt throughout minting and redemption.
+To study the effect of minting and redemption on $\phi_{cd}$, $\phi_{r^{\!*}\!d}$ and $\phi_{\underline{r^{\!*}\!d}}$, we consider the following stylized state transition, in which each mint is funded by buying pETH on the curve:
+\begin{align}
+    \label{eq:transition1}
+    Q_S' &= Q_S + n \\
+    (Q_S^{\text{SP}})' &= Q_S^{\text{SP}} \times \frac{Q_S'}{Q_S} \\
+    \label{eq:transition2}
+    Q_T' &= Q_T + \frac{n}{\alpha Q_{T}^\beta P_{\text{ETH/USD}}}\\
+    \label{eq:transition3}
+    C_T' &= C_T + \frac{n}{\alpha Q_{T}^\beta P_{\text{ETH/USD}}}
+\end{align}
+
+and apply it infinitely many times for $n \rightarrow 0$. It can then be shown
+that in case of minting $(n > 0)$, we have the following asymptotic behavior:
+\begin{align}
+    \phi_{cd} &\rightarrow 1 + \beta \\
+    \phi_{r^{\!*}\!d} &\rightarrow 1 \\
+    \phi_{\underline{r^{\!*}\!d}} &\rightarrow \frac{1}{1 - \frac{Q_S^{\text{SP}}}{Q_S}} \left[ 1 - \left(\frac{\rho_{\text{SP}} \frac{Q_S^{\text{SP}}}{Q_S}}{\beta+1}\right)^{\beta+1} \right]
+\end{align}
+
+As long as $Q_S^{\text{SP}}$ remains a significant portion of $Q_S$, $\phi_{\underline{r^{\!*}\!d}}$ will stay well above 1. These limits ignore the Defensive-Mode gate. A direct mint is not allowed if it would leave $\phi_{rd}$ below $\rho_{\mathrm{dm}}$, so the system does not follow these paths to their limits.\\
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.46\textwidth]{Minting.png}
+    \caption{The above diagram depicts the impact of minting on $\phi_{cd}$, $\phi_{r^{\!*}\!d}$ and $\phi_{\underline{r^{\!*}\!d}}$ given the multiple by which $Q_S$ is increased (x axis), ignoring the Defensive-Mode gate. $\phi_{cd}$ approaches $1.15$ since $\beta=0.15$, whereas $\phi_{r^{\!*}\!d}$ goes to 1. On the other hand, $\phi_{\underline{r^{\!*}\!d}}$ stays well above 1. Earn Pool deposits are about 40\% of USDp market debt throughout this example $\left(\frac{Q_S^{\text{SP}}}{Q_S} \approx 0.4\right)$.}
+\end{figure}
+
+For redemptions $(n < 0)$, the situation depends on the initial conditions. Under normal circumstances, $\phi_{cd}$, $\phi_{r^{\!*}\!d}$ and $\phi_{\underline{r^{\!*}\!d}}$ will all tend to $\infty$ as $Q_S \rightarrow 0$. However, this requires the system to remain solvent along the way. This is only guaranteed if $\phi_{r^{\!*}\!d} \geq 1$ at the beginning. Otherwise, the protocol doesn't hold enough ETH to service all redemption requests in full. The contract's Recovery-Mode haircut applies when $\phi_{rd} < 1$, which can happen while $\phi_{r^{\!*}\!d} \geq 1$.
+
+Finally, it turns out that $\phi_{cd}$ monotonically increases with redemptions if and only if
+\[\phi_{cd} \geq 1 + \beta \frac{C_T}{Q_T}\]
+
+For smaller initial values, $\phi_{cd}$ may first fall and then rise again, provided that $\phi_{r^{\!*}\!d} \geq 1$. Determining the minimum value of $\phi_{cd}$ in this case seems algebraically intractable. \\
+
+\begin{tabular}{@{} l c c @{}}
+\hline
+ & \textbf{Minting} & \textbf{Redemption}\\
+\hline
+$Q_T$ and $P_{\text{pETH/ETH}}$          & Increase                 & Decrease \\[2pt]
+$C_T$                                    & Increases                & Decreases \\[2pt]
+$Q_S$                                    & Increases                & Decreases \\[2pt]
+$\phi_{cd}$     & $\rightarrow 1+\beta$     & $\to  \infty$ if $\phi_{r^{\!*}\!d}>1$, else $\to 0$   \\[2pt]
+$\phi_{r^{\!*}\!d}$  & $\rightarrow 1$          & $\to  \infty$ if $\phi_{r^{\!*}\!d}>1$, else $\to 0$ \\[2pt]
+$\phi_{\underline{r^{\!*}\!d}}$ & $\rightarrow \frac{1}{1 - \frac{Q_S^{\text{SP}}}{Q_S}} \left[ 1 - \left(\frac{\rho_{\text{SP}} \frac{Q_S^{\text{SP}}}{Q_S}}{\beta+1}\right)^{\beta+1} \right]$             & $\to  \infty$ if $\phi_{r^{\!*}\!d}>1$, else $\to 0$     \\[2pt]
+$C_T P_{\text{pETH/USD}} - Q_S$                            & Increases                & Decreases \\[2pt]
+\hline
+\end{tabular} 
+
+\end{document}
